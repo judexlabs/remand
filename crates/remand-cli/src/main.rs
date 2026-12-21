@@ -3,6 +3,7 @@ mod cmd_check;
 mod cmd_explain;
 mod cmd_fmt;
 mod cmd_init;
+mod cmd_mcp;
 mod cmd_ratchet;
 mod cmd_test;
 mod runner;
@@ -74,6 +75,12 @@ fn main() -> ExitCode {
             println!("{out}");
             EXIT_PASS
         }),
+        Commands::Mcp(args) => {
+            let mcp_root = args
+                .root
+                .map_or_else(|| repo_root.clone(), |p| resolve_repo_root(&p));
+            cmd_mcp::run_mcp(&mcp_root)
+        }
     };
 
     match result {

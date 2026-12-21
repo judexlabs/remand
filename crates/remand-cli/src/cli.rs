@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use remand_core::config::{Mode, OutputFormat};
 
@@ -26,6 +28,8 @@ pub enum Commands {
     Ratchet(RatchetArgs),
     /// Print full catalog metadata and remediation guidance for a rule ID.
     Explain(ExplainArgs),
+    /// Run a read-only stdio JSON-RPC 2.0 MCP server.
+    Mcp(McpArgs),
 }
 
 #[derive(Debug, clap::Args)]
@@ -93,6 +97,13 @@ pub enum RatchetAction {
 #[derive(Debug, clap::Args)]
 pub struct ExplainArgs {
     pub rule_id: String,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct McpArgs {
+    /// Repository root path (defaults to current working directory's git root).
+    #[arg(long)]
+    pub root: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -242,6 +253,15 @@ mod tests {
         match explain.command {
             Commands::Explain(args) => assert_eq!(args.rule_id, "RMD-TST-004"),
             other => panic!("expected Explain command, got {other:?}"),
+        }
+
+        let mcp = match Cli::try_parse_from(["remand", "mcp", "--root", "repo"]) {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse mcp: {err}"),
+        };
+        match mcp.command {
+            Commands::Mcp(args) => assert_eq!(args.root, Some(PathBuf::from("repo"))),
+            other => panic!("expected Mcp command, got {other:?}"),
         }
 
         assert!(Cli::try_parse_from(["remand", "check", "--bogus-flag"]).is_err());
