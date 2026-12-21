@@ -229,16 +229,16 @@ async function materializePlugin(
   tempRoot: string,
   ruleName: string,
   options: HarnessOptions | undefined,
-): Promise<{ pluginPath: string; ruleModulePath: string }> {
+): Promise<{ pluginPath: string; bundledRulePath: string }> {
   const ruleModulePath = options?.ruleSource
     ? writeTempFile(tempRoot, "__harness__/rule.mjs", options.ruleSource)
     : resolve(options?.rulePath ?? join(THIS_DIR, "..", `${ruleName}.ts`));
-  const oxlintTarget =
+  const bundledRulePath =
     !options?.ruleSource && ruleModulePath.endsWith(".ts")
       ? await bundleRuleForOxlint(ruleName, ruleModulePath)
       : ruleModulePath;
   const pluginWrapper = [
-    `import rule from ${JSON.stringify(pathToFileURL(oxlintTarget).href)};`,
+    `import rule from ${JSON.stringify(pathToFileURL(bundledRulePath).href)};`,
     `export default {`,
     `  meta: { name: "remand-lint" },`,
     `  rules: { ${JSON.stringify(ruleName)}: rule },`,
@@ -246,7 +246,7 @@ async function materializePlugin(
     "",
   ].join("\n");
   const pluginPath = writeTempFile(tempRoot, "__harness__/plugin.mjs", pluginWrapper);
-  return { pluginPath, ruleModulePath };
+  return { pluginPath, bundledRulePath };
 }
 
 function writeOxlintConfig(
@@ -290,13 +290,13 @@ async function runCaseBothEngines(
     }
     const relFile = testCase.filename ?? "fixture.test.ts";
     const targetFile = writeTempFile(tempRoot, relFile, testCase.code);
-    const { pluginPath, ruleModulePath } = await materializePlugin(tempRoot, ruleName, options);
+    const { pluginPath, bundledRulePath } = await materializePlugin(tempRoot, ruleName, options);
     const configPath = writeOxlintConfig(tempRoot, pluginPath, ruleName, testCase.options);
 
     const oxlintDiags = runOxlint(configPath, targetFile, tempRoot);
     const ruleModule =
       options?.rule ??
-      ((await import(pathToFileURL(ruleModulePath).href)) as { default: Rule.RuleModule }).default;
+      ((await import(pathToFileURL(bundledRulePath).href)) as { default: Rule.RuleModule }).default;
     const linter = new Linter({ configType: "flat", cwd: tempRoot });
     const eslintDiags = runEslint(
       linter,

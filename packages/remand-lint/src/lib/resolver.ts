@@ -6,10 +6,8 @@ import { ResolverFactory } from "oxc-resolver";
 export type ParsedProgram = ReturnType<typeof parse>["program"];
 
 interface CachedResolution {
-  resolved: string | null;
+  resolved: string;
   resolvedMtimeMs: number | null;
-  fromDirMtimeMs: number | null;
-  tsconfigPaths: string[];
   tsconfigMtimes: Map<string, number>;
   nearestTsconfig: string | null;
   nearestTsconfigMtimeMs: number | null;
@@ -94,9 +92,6 @@ function isResolutionEntryFresh(entry: CachedResolution, fromDir: string): boole
       return false;
     }
   }
-  if (entry.resolved === null) {
-    return getMtimeMs(fromDir) === entry.fromDirMtimeMs;
-  }
   return getMtimeMs(entry.resolved) === entry.resolvedMtimeMs;
 }
 
@@ -127,12 +122,17 @@ export function resolveModulePath(fromFile: string, specifier: string): string |
 
   const result = resolver.resolveFileSync(absFrom, specifier);
   const resolved = typeof result.path === "string" && result.path.length > 0 ? result.path : null;
+  if (resolved === null) {
+    // WHY: oxc-resolver caches negative lookups internally; clear on miss so newly created files resolve.
+    resolutionCache.delete(cacheKey);
+    resolver.clearCache();
+    return null;
+  }
 
   const nearest = findNearestTsconfig(fromDir);
   const tsconfigResult = resolver.findTsconfigSync(absFrom);
-  const tsconfigPaths = tsconfigResult?.tsconfigFilePaths ?? [];
   const tsconfigMtimes = new Map<string, number>();
-  for (const tsPath of tsconfigPaths) {
+  for (const tsPath of tsconfigResult?.tsconfigFilePaths ?? []) {
     const mtime = getMtimeMs(tsPath);
     if (mtime !== null) {
       tsconfigMtimes.set(tsPath, mtime);
@@ -145,9 +145,7 @@ export function resolveModulePath(fromFile: string, specifier: string): string |
 
   resolutionCache.set(cacheKey, {
     resolved,
-    resolvedMtimeMs: resolved ? getMtimeMs(resolved) : null,
-    fromDirMtimeMs: getMtimeMs(fromDir),
-    tsconfigPaths,
+    resolvedMtimeMs: getMtimeMs(resolved),
     tsconfigMtimes,
     nearestTsconfig: nearest?.path ?? null,
     nearestTsconfigMtimeMs: nearest?.mtimeMs ?? null,
@@ -220,8 +218,27 @@ function getExportKeyName(node: unknown): string | null {
   return null;
 }
 
-function collectImports(ast: ParsedProgram): Map<string, ImportBinding> {
-  const imports = new Map<string, ImportBinding>();
+interface CollectedImports {
+  bindings: Map<string, ImportBinding>;
+  namespaces: Map<string, string>;
+}
+
+const SKIPPED_AST_KEYS = new Set([
+  "loc", "start", "end", "typeAnnotation", "typeParameters",
+  "typeArguments", "superTypeParameters", "superTypeArguments", "returnType", "implements",
+]);
+const TS_EXPR_WRAPPERS = new Set([
+  "TSAsExpression", "TSSatisfiesExpression", "TSNonNullExpression",
+  "TSTypeAssertion", "TSInstantiationExpression",
+]);
+const NON_COMPUTED_KEY_NODES = new Set([
+  "ObjectProperty", "Property", "ObjectMethod",
+  "ClassProperty", "PropertyDefinition", "MethodDefinition", "ClassMethod",
+]);
+
+function collectImports(ast: ParsedProgram): CollectedImports {
+  const bindings = new Map<string, ImportBinding>();
+  const namespaces = new Map<string, string>();
   for (const stmt of ast.body) {
     if (stmt.type !== "ImportDeclaration" || stmt.importKind === "type") {
       continue;
@@ -231,36 +248,72 @@ function collectImports(ast: ParsedProgram): Map<string, ImportBinding> {
       if (spec.type === "ImportSpecifier" && spec.importKind !== "type") {
         const importedName = getExportKeyName(spec.imported);
         if (importedName !== null) {
-          imports.set(spec.local.name, { source, importedName });
+          bindings.set(spec.local.name, { source, importedName });
         }
       } else if (spec.type === "ImportDefaultSpecifier") {
-        imports.set(spec.local.name, { source, importedName: "default" });
+        bindings.set(spec.local.name, { source, importedName: "default" });
+      } else if (spec.type === "ImportNamespaceSpecifier") {
+        namespaces.set(spec.local.name, source);
       }
     }
   }
-  return imports;
+  return { bindings, namespaces };
 }
 
-function collectReferencedIdentifiers(node: unknown, out: Set<string>): void {
+function collectReferencedAccesses(
+  node: unknown,
+  identifiers: Set<string>,
+  namespaceMembers: Map<string, Set<string>>,
+): void {
   if (!node || typeof node !== "object") {
     return;
   }
   if (Array.isArray(node)) {
     for (const item of node) {
-      collectReferencedIdentifiers(item, out);
+      collectReferencedAccesses(item, identifiers, namespaceMembers);
     }
     return;
   }
   const rec = node as Record<string, unknown>;
-  if (rec["type"] === "Identifier" && typeof rec["name"] === "string") {
-    out.add(rec["name"]);
+  const type = rec["type"];
+  if (typeof type !== "string") {
     return;
   }
+  if (type === "Identifier" && typeof rec["name"] === "string") {
+    identifiers.add(rec["name"]);
+    return;
+  }
+  if (TS_EXPR_WRAPPERS.has(type)) {
+    collectReferencedAccesses(rec["expression"], identifiers, namespaceMembers);
+    return;
+  }
+  if (type.startsWith("TS")) {
+    return;
+  }
+  if (type === "MemberExpression" || type === "OptionalMemberExpression") {
+    const obj = rec["object"];
+    const prop = rec["property"];
+    const computed = Boolean(rec["computed"]);
+    if (obj && typeof obj === "object" && (obj as Record<string, unknown>)["type"] === "Identifier") {
+      const nsName = (obj as Record<string, unknown>)["name"];
+      const propRec = prop && typeof prop === "object" ? (prop as Record<string, unknown>) : null;
+      const memberName = !computed || propRec?.["type"] === "StringLiteral" ? getExportKeyName(prop) : null;
+      if (typeof nsName === "string" && memberName !== null) {
+        const members = namespaceMembers.get(nsName) ?? new Set<string>();
+        members.add(memberName);
+        namespaceMembers.set(nsName, members);
+      }
+    }
+    collectReferencedAccesses(obj, identifiers, namespaceMembers);
+    if (computed) collectReferencedAccesses(prop, identifiers, namespaceMembers);
+    return;
+  }
+  const skipKey = NON_COMPUTED_KEY_NODES.has(type) && !rec["computed"];
   for (const [key, value] of Object.entries(rec)) {
-    if (key === "loc" || key === "start" || key === "end") {
+    if (SKIPPED_AST_KEYS.has(key) || (skipKey && key === "key")) {
       continue;
     }
-    collectReferencedIdentifiers(value, out);
+    collectReferencedAccesses(value, identifiers, namespaceMembers);
   }
 }
 
@@ -289,7 +342,7 @@ function findExportedDeclaration(ast: ParsedProgram, exportName: string): unknow
 
 function collectNextTargets(ast: ParsedProgram, exportName: string): ImportBinding[] {
   const targets: ImportBinding[] = [];
-  const imports = collectImports(ast);
+  const { bindings, namespaces } = collectImports(ast);
 
   for (const stmt of ast.body) {
     if (stmt.type === "ExportAllDeclaration" && stmt.exportKind !== "type") {
@@ -303,11 +356,13 @@ function collectNextTargets(ast: ParsedProgram, exportName: string): ImportBindi
       for (const spec of stmt.specifiers) {
         if (spec.type === "ExportSpecifier" && spec.exportKind !== "type") {
           const exported = getExportKeyName(spec.exported);
-          if (exported === exportName) {
-            const local = getExportKeyName(spec.local);
-            if (local !== null) {
-              targets.push({ source: stmt.source.value, importedName: local });
-            }
+          const local = exported === exportName ? getExportKeyName(spec.local) : null;
+          if (local !== null) {
+            targets.push({ source: stmt.source.value, importedName: local });
+          }
+        } else if (spec.type === "ExportNamespaceSpecifier") {
+          if (getExportKeyName(spec.exported) === exportName) {
+            targets.push({ source: stmt.source.value, importedName: "*" });
           }
         }
       }
@@ -315,12 +370,16 @@ function collectNextTargets(ast: ParsedProgram, exportName: string): ImportBindi
     }
     for (const spec of stmt.specifiers) {
       if (spec.type === "ExportSpecifier" && spec.exportKind !== "type") {
-        const exported = getExportKeyName(spec.exported);
-        if (exported === exportName) {
-          const localName = getExportKeyName(spec.local);
-          const binding = localName !== null ? imports.get(localName) : undefined;
+        const localName = getExportKeyName(spec.exported) === exportName ? getExportKeyName(spec.local) : null;
+        if (localName !== null) {
+          const binding = bindings.get(localName);
           if (binding) {
             targets.push(binding);
+          } else {
+            const nsSource = namespaces.get(localName);
+            if (nsSource !== undefined) {
+              targets.push({ source: nsSource, importedName: "*" });
+            }
           }
         }
       }
@@ -330,11 +389,23 @@ function collectNextTargets(ast: ParsedProgram, exportName: string): ImportBindi
   const decl = findExportedDeclaration(ast, exportName);
   if (decl !== null) {
     const referenced = new Set<string>();
-    collectReferencedIdentifiers(decl, referenced);
+    const namespaceMembers = new Map<string, Set<string>>();
+    collectReferencedAccesses(decl, referenced, namespaceMembers);
     for (const name of referenced) {
-      const binding = imports.get(name);
+      const binding = bindings.get(name);
       if (binding) {
         targets.push(binding);
+      }
+      const nsSource = namespaces.get(name);
+      if (nsSource !== undefined) {
+        const members = namespaceMembers.get(name);
+        if (members && members.size > 0) {
+          for (const member of members) {
+            targets.push({ source: nsSource, importedName: member });
+          }
+        } else {
+          targets.push({ source: nsSource, importedName: "*" });
+        }
       }
     }
   }
@@ -353,7 +424,7 @@ export function traceExportedHelper(
   predicate: (ast: ParsedProgram, exportName: string) => boolean,
   maxDepth = 3,
 ): boolean {
-  const visited = new Set<string>();
+  const visitedDepth = new Map<string, number>();
 
   const visit = (
     currentFromFile: string,
@@ -374,10 +445,11 @@ export function traceExportedHelper(
     }
 
     const visitKey = `${resolvedPath}\0${currentExportName}`;
-    if (visited.has(visitKey)) {
+    const prevDepth = visitedDepth.get(visitKey);
+    if (prevDepth !== undefined && prevDepth <= depth) {
       return false;
     }
-    visited.add(visitKey);
+    visitedDepth.set(visitKey, depth);
 
     const ast = parseFileCached(resolvedPath);
     if (!ast) {

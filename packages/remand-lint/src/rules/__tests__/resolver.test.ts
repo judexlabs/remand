@@ -200,4 +200,109 @@ describe("resolver", () => {
       true,
     );
   });
+
+  it("does_not_cache_missing_resolutions", () => {
+    const root = makeTempProject();
+    writeProjectFile(
+      root,
+      "tsconfig.json",
+      JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+    );
+    const entry = writeProjectFile(root, "src/entry.test.ts", 'import { late } from "@/late";\n');
+
+    expect(resolveModulePath(entry, "@/late")).toBeNull();
+    const lateFile = writeProjectFile(root, "src/late.ts", "export const late = () => 1;\n");
+    expect(resolveModulePath(entry, "@/late")).toBe(lateFile);
+  });
+
+  it("traces_shorter_path_in_diamond_graph_under_max_depth", () => {
+    const root = makeTempProject();
+    writeProjectFile(root, "tsconfig.json", JSON.stringify({ compilerOptions: {} }));
+    const entry = writeProjectFile(root, "src/entry.test.ts", 'import { run } from "./a";\n');
+    writeProjectFile(
+      root,
+      "src/a.ts",
+      'import { viaB } from "./b";\nimport { hop } from "./c";\nexport function run() { viaB(); hop(); }\n',
+    );
+    writeProjectFile(root, "src/b.ts", 'export { hop as viaB } from "./c";\n');
+    writeProjectFile(root, "src/c.ts", 'export { hop } from "./d";\n');
+    writeProjectFile(
+      root,
+      "src/d.ts",
+      "export function hop(ms = 10) { return new Promise((r) => setTimeout(r, ms)); }\n",
+    );
+
+    expect(traceExportedHelper(entry, "./a", "run", (ast) => hasSetTimeoutCall(ast), 3)).toBe(true);
+  });
+
+  it("traces_namespace_imports_and_skips_non_computed_property_names", () => {
+    const root = makeTempProject();
+    writeProjectFile(root, "tsconfig.json", JSON.stringify({ compilerOptions: {} }));
+    const entry = writeProjectFile(root, "src/entry.test.ts", 'import { run } from "./wrapper";\n');
+    writeProjectFile(
+      root,
+      "src/wrapper.ts",
+      [
+        'import * as u from "./u";',
+        'import { decoy } from "./decoy";',
+        "export type Unused = typeof decoy;",
+        "export function run(obj: { decoy: number }) {",
+        "  const cfg = { decoy: 1 };",
+        "  void obj.decoy;",
+        "  void cfg;",
+        "  return u.wait(10);",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    writeProjectFile(
+      root,
+      "src/decoy.ts",
+      "export function decoy() { return setTimeout(() => {}, 10); }\n",
+    );
+    writeProjectFile(
+      root,
+      "src/u.ts",
+      "export function wait(ms: number) { return new Promise((r) => setTimeout(r, ms)); }\nexport function safe() { return 1; }\n",
+    );
+    writeProjectFile(
+      root,
+      "src/safe-wrapper.ts",
+      [
+        'import { decoy } from "./decoy";',
+        "export function run(obj: { decoy: number }) {",
+        "  const cfg = { decoy: 1 };",
+        "  const typed: typeof decoy | undefined = undefined;",
+        "  void obj.decoy;",
+        "  void cfg;",
+        "  return typed;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    writeProjectFile(
+      root,
+      "src/ns-safe.ts",
+      ['import * as u from "./u";', "export function run() { return u.safe(); }", ""].join("\n"),
+    );
+
+    const exportedFnHasSetTimeout = (ast: { body: unknown[] }, name: string): boolean => {
+      for (const stmt of ast.body) {
+        const rec = stmt as Record<string, unknown>;
+        if (rec["type"] !== "ExportNamedDeclaration" || !rec["declaration"]) continue;
+        const decl = rec["declaration"] as Record<string, unknown>;
+        const id = decl["id"] as Record<string, unknown> | undefined;
+        if (decl["type"] === "FunctionDeclaration" && id?.["name"] === name) {
+          return hasSetTimeoutCall(decl);
+        }
+      }
+      return false;
+    };
+
+    expect(traceExportedHelper(entry, "./wrapper", "run", exportedFnHasSetTimeout)).toBe(true);
+    expect(traceExportedHelper(entry, "./safe-wrapper", "run", exportedFnHasSetTimeout)).toBe(
+      false,
+    );
+    expect(traceExportedHelper(entry, "./ns-safe", "run", exportedFnHasSetTimeout)).toBe(false);
+  });
 });
