@@ -7,8 +7,8 @@ use remand_core::evidence::ScopeReceipt;
 
 use crate::detect::{detect_remand_lint_active, detect_vp_project};
 use crate::process::{
-    CommandRunner, SystemCommandRunner, changed_files_for_stack, missing_tool_diagnostic, run_spec,
-    tool_crash_diagnostic,
+    ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
+    missing_tool_diagnostic, run_spec, tool_crash_diagnostic,
 };
 pub use crate::ts_parse::{parse_eslint_json, parse_oxlint_json};
 use crate::ts_parse::{parse_fmt_check_output, parse_tap_summary, parse_vitest_json};
@@ -162,15 +162,15 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         changed_files: Option<&[PathBuf]>,
     ) -> AdapterCheckOutput {
         let remand_lint_active = stack.remand_lint_active || detect_remand_lint_active(&stack.root);
-        let targets = match changed_files_for_stack(stack, changed_files, TS_EXTENSIONS) {
-            Some(list) if list.is_empty() => {
+        let targets = match changed_scope_for_stack(stack, changed_files, TS_EXTENSIONS) {
+            ChangedScope::Skip => {
                 return AdapterCheckOutput {
                     diagnostics: Vec::new(),
                     remand_lint_active,
                 };
             }
-            Some(list) => list,
-            None => Vec::new(),
+            ChangedScope::Full => Vec::new(),
+            ChangedScope::Files(list) => list,
         };
 
         let Some((runner_kind, program)) = self.resolve_linter(stack, config) else {

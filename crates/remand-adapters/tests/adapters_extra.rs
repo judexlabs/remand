@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use common::{FakeRunner, write_file};
 use remand_adapters::{
-    CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, PythonAdapter, TsAdapter,
-    detect_remand_lint_active, detect_stacks, has_ruff_config,
+    CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, PythonAdapter, RustAdapter,
+    TsAdapter, detect_remand_lint_active, detect_stacks, has_ruff_config,
 };
 use remand_core::catalog::AgentAction;
 use remand_core::config::{RemandConfig, Toggle};
@@ -186,4 +186,137 @@ fn python_adapter_respects_existing_ruff_config_without_injecting_select() {
     assert!(out.diagnostics.is_empty());
     let calls = adapter.runner().recorded_calls();
     assert!(!calls[0].args.contains(&"--select".to_owned()));
+}
+
+#[test]
+fn deleted_only_source_file_triggers_full_stack_check_for_ts_and_rust() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    write_file(root, "package.json", r#"{"name":"app"}"#);
+    write_file(root, "Cargo.toml", "[package]\nname = \"app\"\n");
+
+    let ts_stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+    let ts_runner = FakeRunner::new(
+        &["oxlint"],
+        vec![Ok(CommandOutput {
+            status: 0,
+            stdout: r#"{"diagnostics":[]}"#.to_owned(),
+            stderr: String::new(),
+        })],
+    );
+    let ts_adapter = TsAdapter::with_runner(ts_runner);
+    let deleted_ts = [PathBuf::from("src/deleted.ts")];
+    let ts_out = ts_adapter.check(&ts_stack, &RemandConfig::default(), Some(&deleted_ts));
+    assert!(ts_out.diagnostics.is_empty());
+    let ts_calls = ts_adapter.runner().recorded_calls();
+    assert_eq!(ts_calls.len(), 1);
+    assert_eq!(ts_calls[0].args, vec!["--format", "json", "."]);
+
+    let rust_stack = DetectedStack {
+        language: "rust".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+    let rust_runner = FakeRunner::new(
+        &["cargo"],
+        vec![
+            Ok(CommandOutput {
+                status: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            }),
+            Ok(CommandOutput {
+                status: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            }),
+        ],
+    );
+    let rust_adapter = RustAdapter::with_runner(rust_runner);
+    let deleted_rs = [PathBuf::from("src/old.rs")];
+    let rust_out = rust_adapter.check(&rust_stack, &RemandConfig::default(), Some(&deleted_rs));
+    assert!(rust_out.diagnostics.is_empty());
+    let rust_calls = rust_adapter.runner().recorded_calls();
+    assert_eq!(rust_calls.len(), 2);
+    assert_eq!(rust_calls[0].args[0], "clippy");
+}
+
+#[test]
+fn detect_stacks_polyglot_root_ignores_non_js_files_in_tests_for_ts_has_tests() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    write_file(root, "package.json", r#"{"name":"polyglot"}"#);
+    write_file(root, "Cargo.toml", "[package]\nname = \"polyglot\"\n");
+    write_file(root, "tests/integration.rs", "#[test]\nfn ok() {}\n");
+    write_file(root, "tests/README.md", "# tests\n");
+
+    let stacks = detect_stacks(root, &RemandConfig::default());
+    let ts_stack = stacks.iter().find(|s| s.language == "ts");
+    let rust_stack = stacks.iter().find(|s| s.language == "rust");
+    assert_eq!(ts_stack.map(|s| s.has_tests), Some(false));
+    assert_eq!(rust_stack.map(|s| s.has_tests), Some(true));
+}
+
+#[test]
+fn ts_adapter_falls_back_to_eslint_when_vp_and_oxlint_missing() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    write_file(root, "package.json", r#"{"name":"eslint-app"}"#);
+    let stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+    let eslint_json = r#"[
+        {
+            "filePath": "src/app.ts",
+            "messages": [
+                {
+                    "ruleId": "remand-lint/no-fixed-sleep",
+                    "severity": 2,
+                    "message": "Fixed sleep detected",
+                    "line": 4,
+                    "column": 3
+                }
+            ]
+        }
+    ]"#;
+    let runner = FakeRunner::new(
+        &["eslint"],
+        vec![Ok(CommandOutput {
+            status: 1,
+            stdout: eslint_json.to_owned(),
+            stderr: String::new(),
+        })],
+    );
+    let adapter = TsAdapter::with_runner(runner);
+    let out = adapter.check(&stack, &RemandConfig::default(), None);
+    assert_eq!(out.diagnostics.len(), 1);
+    assert_eq!(out.diagnostics[0].rule_id, "RMD-TS-002");
+    assert_eq!(out.diagnostics[0].file, "src/app.ts");
+    let calls = adapter.runner().recorded_calls();
+    assert_eq!(
+        calls[0].program,
+        root.join("node_modules").join(".bin").join("eslint")
+    );
+    assert_eq!(calls[0].args, vec!["--format", "json", "."]);
 }

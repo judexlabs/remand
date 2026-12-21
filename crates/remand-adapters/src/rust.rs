@@ -9,7 +9,7 @@ use remand_core::evidence::ScopeReceipt;
 use serde::Deserialize;
 
 use crate::process::{
-    CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_files_for_stack,
+    ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack,
     format_diagnostic, missing_tool_diagnostic, normalize_diag_path, run_spec,
     tool_crash_diagnostic,
 };
@@ -100,9 +100,10 @@ impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
         config: &RemandConfig,
         changed_files: Option<&[PathBuf]>,
     ) -> AdapterCheckOutput {
-        if let Some(list) = changed_files_for_stack(stack, changed_files, RUST_TRIGGER_SUFFIXES)
-            && list.is_empty()
-        {
+        if matches!(
+            changed_scope_for_stack(stack, changed_files, RUST_TRIGGER_SUFFIXES),
+            ChangedScope::Skip
+        ) {
             return AdapterCheckOutput::default();
         }
         if !self.runner.exists(Path::new("cargo"), &stack.root) {

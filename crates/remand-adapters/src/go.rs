@@ -9,7 +9,7 @@ use remand_core::evidence::ScopeReceipt;
 use serde::Deserialize;
 
 use crate::process::{
-    CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_files_for_stack,
+    ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack,
     format_diagnostic, missing_tool_diagnostic, normalize_diag_path, run_spec,
     tool_crash_diagnostic,
 };
@@ -149,15 +149,10 @@ impl<R: CommandRunner> LanguageAdapter for GoAdapter<R> {
         config: &RemandConfig,
         changed_files: Option<&[PathBuf]>,
     ) -> AdapterCheckOutput {
-        let targets = match changed_files_for_stack(stack, changed_files, GO_EXTENSIONS) {
-            Some(list) if list.is_empty() => {
-                return AdapterCheckOutput {
-                    diagnostics: Vec::new(),
-                    remand_lint_active: false,
-                };
-            }
-            Some(list) => list,
-            None => Vec::new(),
+        let targets = match changed_scope_for_stack(stack, changed_files, GO_EXTENSIONS) {
+            ChangedScope::Skip => return AdapterCheckOutput::default(),
+            ChangedScope::Full => Vec::new(),
+            ChangedScope::Files(list) => list,
         };
 
         let mut diagnostics = if self.runner.exists(Path::new("golangci-lint"), &stack.root) {

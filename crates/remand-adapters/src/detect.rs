@@ -21,6 +21,7 @@ const SKIPPED_DIRS: &[&str] = &[
 ];
 
 const JS_CONFIG_PREFIXES: &[&str] = &["vite.config.", "eslint.config.", ".oxlintrc"];
+const TS_SOURCE_EXTS: &[&str] = &[".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"];
 const TS_TEST_SUFFIXES: &[&str] = &[
     ".test.ts",
     ".test.tsx",
@@ -336,8 +337,9 @@ fn is_test_file(lang: &str, rel_norm: &str, full_path: &Path) -> bool {
             TS_TEST_SUFFIXES
                 .iter()
                 .any(|suffix| file_name.ends_with(suffix))
-                || has_dir_segment(rel_norm, "__tests__")
-                || has_dir_segment(rel_norm, "tests")
+                || (TS_SOURCE_EXTS.iter().any(|ext| file_name.ends_with(ext))
+                    && (has_dir_segment(rel_norm, "__tests__")
+                        || has_dir_segment(rel_norm, "tests")))
         }
         "rust" => {
             (file_name.ends_with(".rs") && has_dir_segment(rel_norm, "tests"))

@@ -218,22 +218,29 @@ pub fn format_diagnostic(tool: &str, file: &str, line: usize, fix_cmd: &str) -> 
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangedScope {
+    Full,
+    Skip,
+    Files(Vec<String>),
+}
+
 pub fn normalize_diag_path(raw: &str, stack_root: &Path, scope: &str) -> String {
     let raw_path = Path::new(raw);
-    let rel = if raw_path.is_absolute() {
+    let (rel, outside_root) = if raw_path.is_absolute() {
         match raw_path.strip_prefix(stack_root) {
-            Ok(stripped) => path_to_posix(stripped),
-            Err(_) => raw.replace('\\', "/"),
+            Ok(stripped) => (path_to_posix(stripped), false),
+            Err(_) => (raw.replace('\\', "/"), true),
         }
     } else {
-        path_to_posix(raw_path)
+        (path_to_posix(raw_path), false)
     };
 
     let clean = rel.strip_prefix("./").unwrap_or(&rel);
     if clean.is_empty() {
         return scope.to_owned();
     }
-    if scope == "." || raw_path.is_absolute() {
+    if scope == "." || outside_root {
         return clean.to_owned();
     }
     let prefix = format!("{scope}/");
@@ -265,13 +272,16 @@ pub fn truncate_snippet(text: &str, max_chars: usize) -> String {
     }
 }
 
-pub fn changed_files_for_stack(
+pub fn changed_scope_for_stack(
     stack: &DetectedStack,
     changed_files: Option<&[PathBuf]>,
     extensions: &[&str],
-) -> Option<Vec<String>> {
-    let files = changed_files?;
-    let mut matched = Vec::new();
+) -> ChangedScope {
+    let Some(files) = changed_files else {
+        return ChangedScope::Full;
+    };
+    let mut existing = Vec::new();
+    let mut saw_deleted = false;
     let scope_prefix = format!("{}/", stack.scope);
 
     for path in files {
@@ -291,17 +301,46 @@ pub fn changed_files_for_stack(
             }
         };
 
-        if rel.is_empty() {
+        if rel.is_empty() || !extensions.iter().any(|ext| rel.ends_with(ext)) {
             continue;
         }
-        let has_ext = extensions.iter().any(|ext| rel.ends_with(ext));
-        let exists_if_real_dir = !stack.root.is_dir() || stack.root.join(&rel).is_file();
-        if has_ext && exists_if_real_dir {
-            matched.push(rel);
+        if !stack.root.is_dir() || stack.root.join(&rel).is_file() {
+            existing.push(rel);
+        } else {
+            saw_deleted = true;
         }
     }
 
-    matched.sort();
-    matched.dedup();
-    Some(matched)
+    if saw_deleted {
+        // WHY: Deleting a source file can break imports or types elsewhere in the stack.
+        return ChangedScope::Full;
+    }
+    if existing.is_empty() {
+        return ChangedScope::Skip;
+    }
+    existing.sort();
+    existing.dedup();
+    ChangedScope::Files(existing)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_diag_path_preserves_scope_for_in_root_abs_and_keeps_outside_abs() {
+        let root = Path::new("/repo/apps/web");
+        assert_eq!(
+            normalize_diag_path("/repo/apps/web/src/index.ts", root, "apps/web"),
+            "apps/web/src/index.ts"
+        );
+        assert_eq!(
+            normalize_diag_path("/outside/shared/util.ts", root, "apps/web"),
+            "/outside/shared/util.ts"
+        );
+        assert_eq!(
+            normalize_diag_path("/repo/src/lib.rs", Path::new("/repo"), "."),
+            "src/lib.rs"
+        );
+    }
 }
