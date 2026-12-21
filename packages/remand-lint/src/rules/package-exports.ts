@@ -15,7 +15,6 @@ interface CachedPackageCheck {
 }
 
 const parsedPackageCache = new Map<string, CachedPackageCheck>();
-const reportedPackageKeys = new Set<string>();
 
 function findNearestPackageJson(filename: string): string | null {
   if (filename.length === 0 || filename.startsWith("<")) {
@@ -94,17 +93,16 @@ function findOffendingExports(exportsField: unknown): OffendingExport[] {
   return offending;
 }
 
-function inspectPackageJson(pkgPath: string): { cacheKey: string; offending: OffendingExport[] } | null {
+function inspectPackageJson(pkgPath: string): OffendingExport[] | null {
   let stat: { mtimeMs: number; size: number };
   try {
     stat = statSync(pkgPath);
   } catch {
     return null;
   }
-  const cacheKey = `${pkgPath}:${String(stat.mtimeMs)}:${String(stat.size)}`;
   const cached = parsedPackageCache.get(pkgPath);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-    return { cacheKey, offending: cached.offending };
+    return cached.offending;
   }
   let parsed: unknown;
   try {
@@ -122,7 +120,7 @@ function inspectPackageJson(pkgPath: string): { cacheKey: string; offending: Off
     size: stat.size,
     offending,
   });
-  return { cacheKey, offending };
+  return offending;
 }
 
 const rule: RuleModule = {
@@ -141,15 +139,11 @@ const rule: RuleModule = {
         if (!pkgPath) {
           return;
         }
-        const result = inspectPackageJson(pkgPath);
-        if (!result || result.offending.length === 0) {
+        const offending = inspectPackageJson(pkgPath);
+        if (!offending || offending.length === 0) {
           return;
         }
-        if (reportedPackageKeys.has(result.cacheKey)) {
-          return;
-        }
-        reportedPackageKeys.add(result.cacheKey);
-        for (const entry of result.offending) {
+        for (const entry of offending) {
           context.report({
             node,
             message: formatRuleMessage(

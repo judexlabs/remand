@@ -115,7 +115,22 @@ function collectExportedLocalNames(body: readonly unknown[]): Set<string> {
       continue;
     }
     const rec = stmt as Record<string, unknown>;
-    if (rec["type"] !== "ExportNamedDeclaration" || rec["source"] != null) {
+    const type = rec["type"];
+    if (type === "ExportDefaultDeclaration") {
+      const decl = rec["declaration"] as Record<string, unknown> | undefined;
+      if (decl?.["type"] === "Identifier" && typeof decl["name"] === "string") {
+        names.add(decl["name"]);
+      }
+      continue;
+    }
+    if (type === "TSExportAssignment") {
+      const expr = rec["expression"] as Record<string, unknown> | undefined;
+      if (expr?.["type"] === "Identifier" && typeof expr["name"] === "string") {
+        names.add(expr["name"]);
+      }
+      continue;
+    }
+    if (type !== "ExportNamedDeclaration" || rec["source"] != null) {
       continue;
     }
     const specifiers = rec["specifiers"];
@@ -169,6 +184,7 @@ function collectExportedSymbolLines(program: RuleNode): Set<number> {
     const type = rec["type"];
     if (type === "ExportNamedDeclaration" || type === "ExportDefaultDeclaration") {
       addNodeStartLine(rec, lines);
+      addNodeStartLine(rec["declaration"], lines);
       collectMemberLines(rec["declaration"], lines);
       continue;
     }

@@ -165,6 +165,18 @@ describe("strict rules (dual-engine: Oxlint + ESLint)", () => {
           code: "/** Re-exported helper. */\nfunction helper(): number {\n  return 1;\n}\nexport { helper };\n",
         },
         {
+          filename: "src/default-export.ts",
+          code: "/** Default exported handler. */\nfunction handler(): number {\n  return 1;\n}\nexport default handler;\n",
+        },
+        {
+          filename: "src/decorated.ts",
+          code: "/** Decorated exported class. */\nexport @sealed class Service {}\n",
+        },
+        {
+          filename: "src/decorated-before-export.ts",
+          code: "/** Decorated class exported directly. */\n@sealed\nexport class Service {}\n",
+        },
+        {
           filename: "src/app.ts",
           code: [
             "#!/usr/bin/env node",
@@ -245,5 +257,19 @@ describe("strict rules (dual-engine: Oxlint + ESLint)", () => {
       { filename: "src/app.ts" },
     );
     expect(messages).toHaveLength(0);
+
+    const exportAssignMessages = linter.verify(
+      "/** Export assignment handler. */\nfunction handler(): number {\n  return 1;\n}\nexport = handler;\n",
+      [
+        {
+          files: ["**/*.ts"],
+          languageOptions: { parser: tsParser, ecmaVersion: "latest", sourceType: "module" },
+          plugins: { "remand-lint": eslintPlugin },
+          rules: { "remand-lint/contract-comments": "error" },
+        },
+      ],
+      { filename: "src/cjs-export.ts" },
+    );
+    expect(exportAssignMessages).toHaveLength(0);
   });
 });

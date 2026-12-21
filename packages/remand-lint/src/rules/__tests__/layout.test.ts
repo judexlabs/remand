@@ -1,4 +1,10 @@
-import { describe, it } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tsParser from "@typescript-eslint/parser";
+import { Linter } from "eslint";
+import { describe, expect, it } from "vitest";
+import eslintPlugin from "../../plugin.js";
 import { assertRuleBothEngines } from "./harness.js";
 
 describe("layout rules (dual-engine: Oxlint + ESLint)", () => {
@@ -202,5 +208,41 @@ describe("layout rules (dual-engine: Oxlint + ESLint)", () => {
         },
       ],
     });
+  });
+
+  it("package-exports reports deterministically on repeated in-process runs", () => {
+    const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), "remand-pkg-repeat-")));
+    try {
+      mkdirSync(join(tempRoot, "src"), { recursive: true });
+      writeFileSync(
+        join(tempRoot, "package.json"),
+        JSON.stringify({ name: "repeat-pkg", exports: { "./*": "./src/*.ts" } }),
+        "utf8",
+      );
+      const fileA = join(tempRoot, "src", "index.ts");
+      const fileB = join(tempRoot, "src", "helper.ts");
+      writeFileSync(fileA, "export const a = 1;\n", "utf8");
+      writeFileSync(fileB, "export const b = 2;\n", "utf8");
+
+      const linter = new Linter({ configType: "flat", cwd: tempRoot });
+      const config = [
+        {
+          files: ["**/*.ts"],
+          languageOptions: { parser: tsParser, ecmaVersion: "latest" as const, sourceType: "module" as const },
+          plugins: { "remand-lint": eslintPlugin },
+          rules: { "remand-lint/package-exports": "error" as const },
+        },
+      ];
+
+      const first = linter.verify("export const a = 1;\n", config, { filename: fileA });
+      const second = linter.verify("export const a = 1;\n", config, { filename: fileA });
+      const third = linter.verify("export const b = 2;\n", config, { filename: fileB });
+
+      expect(first).toHaveLength(1);
+      expect(second).toHaveLength(1);
+      expect(third).toHaveLength(1);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });
