@@ -1,0 +1,189 @@
+mod common;
+
+use std::path::PathBuf;
+
+use common::{FakeRunner, write_file};
+use remand_adapters::{
+    CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, PythonAdapter, TsAdapter,
+    detect_remand_lint_active, detect_stacks, has_ruff_config,
+};
+use remand_core::catalog::AgentAction;
+use remand_core::config::{RemandConfig, Toggle};
+
+#[test]
+fn remand_lint_active_detected_across_all_supported_config_files() {
+    for (file, content) in [
+        (
+            "package.json",
+            r#"{"devDependencies":{"@judexlabs/remand-lint":"0.1.0"}}"#,
+        ),
+        (
+            ".oxlintrc.json",
+            r#"{"jsPlugins":["@judexlabs/remand-lint"]}"#,
+        ),
+        (
+            "eslint.config.js",
+            "import remand from '@judexlabs/remand-lint'; export default [remand];",
+        ),
+        (
+            "vite.config.ts",
+            "export default { lint: { jsPlugins: ['@judexlabs/remand-lint'] } };",
+        ),
+    ] {
+        let tmp = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        write_file(tmp.path(), file, content);
+        assert!(
+            detect_remand_lint_active(tmp.path()),
+            "expected remand_lint_active for {file}"
+        );
+    }
+}
+
+#[test]
+fn ts_adapter_fallbacks_go_vet_toggle_and_zero_exit_malformed_json_guard() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    write_file(root, "package.json", r#"{"name":"plain"}"#);
+    write_file(root, "src/index.ts", "export const x = 1;\n");
+
+    let stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+
+    let bad_ts_runner = FakeRunner::new(
+        &["oxlint"],
+        vec![Ok(CommandOutput {
+            status: 0,
+            stdout: "not-json output".to_owned(),
+            stderr: String::new(),
+        })],
+    );
+    let ts_adapter = TsAdapter::with_runner(bad_ts_runner);
+    let bad_out = ts_adapter.check(&stack, &RemandConfig::default(), None);
+    assert_eq!(bad_out.diagnostics.len(), 1);
+    assert_eq!(bad_out.diagnostics[0].action, AgentAction::Fix);
+
+    let go_stack = DetectedStack {
+        language: "go".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+    let mut cfg = RemandConfig::default();
+    cfg.adapters.go.allow_go_vet_fallback = true;
+    let go_runner = FakeRunner::new(
+        &["go"],
+        vec![Ok(CommandOutput {
+            status: 1,
+            stdout: String::new(),
+            stderr: "# example.com/app\nmain.go:10:2: printf format mismatch\n".to_owned(),
+        })],
+    );
+    let go_adapter = GoAdapter::with_runner(go_runner);
+    let go_out = go_adapter.check(&go_stack, &cfg, None);
+    assert_eq!(go_out.diagnostics.len(), 1);
+    assert_eq!(go_out.diagnostics[0].rule_id, "go-vet");
+    assert_eq!(go_out.diagnostics[0].file, "main.go");
+    assert_eq!(go_out.diagnostics[0].line, 10);
+
+    let mut quiet_cfg = RemandConfig::default();
+    quiet_cfg.gate.fail_on_missing_tool = false;
+    let missing_go = GoAdapter::with_runner(FakeRunner::new(&[], vec![]));
+    assert!(
+        missing_go
+            .check(&go_stack, &quiet_cfg, None)
+            .diagnostics
+            .is_empty()
+    );
+
+    let mut toggle_cfg = RemandConfig::default();
+    toggle_cfg.adapters.ts.enabled = Toggle::Disabled;
+    toggle_cfg.adapters.go.enabled = Toggle::Enabled;
+    let toggled = detect_stacks(root, &toggle_cfg);
+    assert_eq!(toggled.len(), 1);
+    assert_eq!(toggled[0].language, "go");
+}
+
+#[test]
+fn golangci_lint_v2_flag_selected_when_version_reports_v2() {
+    let stack = DetectedStack {
+        language: "go".to_owned(),
+        root: PathBuf::from("/repo"),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+    let runner = FakeRunner::new(
+        &["golangci-lint"],
+        vec![
+            Ok(CommandOutput {
+                status: 0,
+                stdout: "golangci-lint has version 2.1.0 built with go1.24\n".to_owned(),
+                stderr: String::new(),
+            }),
+            Ok(CommandOutput {
+                status: 0,
+                stdout: r#"{"issues":[]}"#.to_owned(),
+                stderr: String::new(),
+            }),
+        ],
+    );
+    let adapter = GoAdapter::with_runner(runner);
+    let out = adapter.check(&stack, &RemandConfig::default(), None);
+    assert!(out.diagnostics.is_empty());
+    let calls = adapter.runner().recorded_calls();
+    assert_eq!(calls[1].args, vec!["run", "--output.json.path=stdout"]);
+}
+
+#[test]
+fn python_adapter_respects_existing_ruff_config_without_injecting_select() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    write_file(
+        root,
+        "pyproject.toml",
+        "[project]\nname = \"svc\"\n\n[tool.ruff]\nline-length = 88\n",
+    );
+    assert!(has_ruff_config(root));
+    let stack = DetectedStack {
+        language: "python".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: false,
+        remand_lint_active: false,
+    };
+    let runner = FakeRunner::new(
+        &["ruff"],
+        vec![
+            Ok(CommandOutput {
+                status: 0,
+                stdout: "[]".to_owned(),
+                stderr: String::new(),
+            }),
+            Ok(CommandOutput {
+                status: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            }),
+        ],
+    );
+    let adapter = PythonAdapter::with_runner(runner);
+    let out = adapter.check(&stack, &RemandConfig::default(), None);
+    assert!(out.diagnostics.is_empty());
+    let calls = adapter.runner().recorded_calls();
+    assert!(!calls[0].args.contains(&"--select".to_owned()));
+}

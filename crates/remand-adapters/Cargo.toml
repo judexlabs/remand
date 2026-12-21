@@ -10,4 +10,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+globset.workspace = true
+ignore.workspace = true
+quick-xml.workspace = true
 remand-core = { path = "../remand-core" }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true

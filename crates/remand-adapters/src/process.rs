@@ -1,0 +1,307 @@
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+
+use remand_core::catalog::{AgentAction, Domain};
+use remand_core::config::RemandConfig;
+use remand_core::diagnostic::{Diagnostic, compute_fingerprint};
+
+use crate::DetectedStack;
+
+const MAX_SNIPPET_CHARS: usize = 240;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandSpec {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandOutput {
+    pub status: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProcessError {
+    #[error("command `{program}` not found")]
+    NotFound { program: String },
+    #[error("failed to execute `{program}`: {source}")]
+    Spawn {
+        program: String,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+pub trait CommandRunner: Send + Sync {
+    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, ProcessError>;
+    fn exists(&self, program: &Path, cwd: &Path) -> bool;
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemCommandRunner;
+
+impl CommandRunner for SystemCommandRunner {
+    fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, ProcessError> {
+        let output = Command::new(&spec.program)
+            .args(&spec.args)
+            .current_dir(&spec.cwd)
+            .output()
+            .map_err(|source| {
+                let program = spec.program.display().to_string();
+                if source.kind() == ErrorKind::NotFound {
+                    ProcessError::NotFound { program }
+                } else {
+                    ProcessError::Spawn { program, source }
+                }
+            })?;
+
+        Ok(CommandOutput {
+            status: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+
+    fn exists(&self, program: &Path, cwd: &Path) -> bool {
+        if program.components().count() > 1 {
+            let candidate = if program.is_absolute() {
+                program.to_path_buf()
+            } else {
+                cwd.join(program)
+            };
+            return is_executable_file(&candidate);
+        }
+
+        let Some(paths) = std::env::var_os("PATH") else {
+            return false;
+        };
+        for dir in std::env::split_paths(&paths) {
+            if is_executable_file(&dir.join(program)) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+#[cfg(unix)]
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::metadata(path) {
+        Ok(meta) => meta.is_file() && (meta.permissions().mode() & 0o111 != 0),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn is_executable_file(path: &Path) -> bool {
+    path.is_file()
+}
+
+pub fn run_spec(
+    runner: &dyn CommandRunner,
+    program: PathBuf,
+    args: Vec<String>,
+    cwd: &Path,
+) -> Result<CommandOutput, ProcessError> {
+    runner.run(&CommandSpec {
+        program,
+        args,
+        cwd: cwd.to_path_buf(),
+    })
+}
+
+pub fn missing_tool_diagnostic(
+    language: &str,
+    tool: &str,
+    scope: &str,
+    config: &RemandConfig,
+) -> Option<Diagnostic> {
+    if !config.gate.fail_on_missing_tool {
+        return None;
+    }
+    Diagnostic::from_catalog(
+        "RMD-ENV-001",
+        scope,
+        1,
+        1,
+        format!("{language} adapter requires `{tool}`, which was not found"),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn adapter_diagnostic(
+    rule_id: impl Into<String>,
+    domain: Domain,
+    file: impl Into<String>,
+    line: usize,
+    col: usize,
+    summary: impl Into<String>,
+    why: impl Into<String>,
+    fix: impl Into<String>,
+    do_not: impl Into<String>,
+    engine: impl Into<String>,
+) -> Diagnostic {
+    let rule_id = rule_id.into();
+    let file = file.into();
+    let line = line.max(1);
+    let col = col.max(1);
+    let summary = summary.into();
+    let fingerprint = compute_fingerprint(&rule_id, &file, line, &summary);
+    Diagnostic {
+        rule_id,
+        domain,
+        action: AgentAction::Fix,
+        file,
+        line,
+        col,
+        end_line: None,
+        end_col: None,
+        summary,
+        why: why.into(),
+        fix: fix.into(),
+        do_not: do_not.into(),
+        engine: engine.into(),
+        fingerprint,
+    }
+}
+
+pub fn tool_crash_diagnostic(
+    tool: &str,
+    scope: &str,
+    status: i32,
+    stdout: &str,
+    stderr: &str,
+    reason: &str,
+) -> Diagnostic {
+    let detail = if !stderr.trim().is_empty() {
+        truncate_snippet(stderr, MAX_SNIPPET_CHARS)
+    } else if !stdout.trim().is_empty() {
+        truncate_snippet(stdout, MAX_SNIPPET_CHARS)
+    } else {
+        "no output captured".to_owned()
+    };
+    adapter_diagnostic(
+        format!("adapter/{tool}/crash"),
+        Domain::Integrity,
+        scope,
+        1,
+        1,
+        format!("`{tool}` failed (exit {status}): {reason} — {detail}"),
+        format!(
+            "A crashed or malformed `{tool}` invocation cannot verify code quality and must not pass silently."
+        ),
+        format!(
+            "Re-run `{tool}` directly to resolve the crash or configuration error, then re-run remand."
+        ),
+        "Ignore tool crashes, swallow stderr, or treat unparseable output as zero diagnostics.",
+        format!("remand-adapters:{tool}"),
+    )
+}
+
+pub fn format_diagnostic(tool: &str, file: &str, line: usize, fix_cmd: &str) -> Diagnostic {
+    adapter_diagnostic(
+        format!("{tool}/format"),
+        Domain::Entropy,
+        file,
+        line,
+        1,
+        format!("File is not formatted according to `{tool}`"),
+        "Unformatted code adds noisy diffs and drifts from repository formatting standards.",
+        format!("Run `{fix_cmd}` (or `remand fmt`) to format the file."),
+        "Reformat unrelated files manually or disable formatter checks.",
+        format!("remand-adapters:{tool}"),
+    )
+}
+
+pub fn normalize_diag_path(raw: &str, stack_root: &Path, scope: &str) -> String {
+    let raw_path = Path::new(raw);
+    let rel = if raw_path.is_absolute() {
+        match raw_path.strip_prefix(stack_root) {
+            Ok(stripped) => path_to_posix(stripped),
+            Err(_) => raw.replace('\\', "/"),
+        }
+    } else {
+        path_to_posix(raw_path)
+    };
+
+    let clean = rel.strip_prefix("./").unwrap_or(&rel);
+    if clean.is_empty() {
+        return scope.to_owned();
+    }
+    if scope == "." || raw_path.is_absolute() {
+        return clean.to_owned();
+    }
+    let prefix = format!("{scope}/");
+    if clean == scope || clean.starts_with(&prefix) {
+        clean.to_owned()
+    } else {
+        format!("{prefix}{clean}")
+    }
+}
+
+pub fn path_to_posix(path: &Path) -> String {
+    let mut parts = Vec::new();
+    for component in path.components() {
+        if let Component::Normal(segment) = component {
+            parts.push(segment.to_string_lossy().into_owned());
+        }
+    }
+    parts.join("/")
+}
+
+pub fn truncate_snippet(text: &str, max_chars: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let snippet: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{snippet}...")
+    } else {
+        snippet
+    }
+}
+
+pub fn changed_files_for_stack(
+    stack: &DetectedStack,
+    changed_files: Option<&[PathBuf]>,
+    extensions: &[&str],
+) -> Option<Vec<String>> {
+    let files = changed_files?;
+    let mut matched = Vec::new();
+    let scope_prefix = format!("{}/", stack.scope);
+
+    for path in files {
+        let rel = if path.is_absolute() {
+            match path.strip_prefix(&stack.root) {
+                Ok(stripped) => path_to_posix(stripped),
+                Err(_) => continue,
+            }
+        } else {
+            let norm = path_to_posix(path);
+            if stack.scope == "." {
+                norm
+            } else if let Some(rest) = norm.strip_prefix(&scope_prefix) {
+                rest.to_owned()
+            } else {
+                continue;
+            }
+        };
+
+        if rel.is_empty() {
+            continue;
+        }
+        let has_ext = extensions.iter().any(|ext| rel.ends_with(ext));
+        let exists_if_real_dir = !stack.root.is_dir() || stack.root.join(&rel).is_file();
+        if has_ext && exists_if_real_dir {
+            matched.push(rel);
+        }
+    }
+
+    matched.sort();
+    matched.dedup();
+    Some(matched)
+}
