@@ -1,1 +1,90 @@
-fn main() {}
+mod cli;
+mod cmd_check;
+mod cmd_explain;
+mod cmd_fmt;
+mod cmd_init;
+mod cmd_ratchet;
+mod cmd_test;
+mod runner;
+
+use std::process::ExitCode;
+
+use clap::Parser;
+use cli::{Cli, Commands};
+use cmd_check::CheckOptions;
+use runner::{EXIT_ERROR, EXIT_PASS, resolve_repo_root};
+
+fn main() -> ExitCode {
+    let parsed = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            let code = if err.use_stderr() {
+                EXIT_ERROR
+            } else {
+                EXIT_PASS
+            };
+            if let Err(print_err) = err.print() {
+                eprintln!("{print_err}");
+            }
+            return exit_code_from_i32(code);
+        }
+    };
+
+    let cwd = match std::env::current_dir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            eprintln!("failed to determine current directory: {err}");
+            return exit_code_from_i32(EXIT_ERROR);
+        }
+    };
+    let repo_root = resolve_repo_root(&cwd);
+
+    let result = match parsed.command {
+        Commands::Check(args) => cmd_check::run_check(
+            &repo_root,
+            &CheckOptions {
+                mode: args.mode.map(Into::into),
+                format: args.format.into(),
+                changed: args.changed,
+                staged: args.staged,
+                fast: args.fast,
+                base: args.base,
+                require_evidence: args.require_evidence,
+                max_issues: args.max_issues,
+                all: args.all,
+            },
+        ),
+        Commands::Fmt(args) => cmd_fmt::run_fmt(&repo_root, args.check),
+        Commands::Test(args) => cmd_test::run_test(&repo_root, &args.extra_args),
+        Commands::Init(args) => {
+            cmd_init::run_init(&repo_root, &args.harness, args.preset).map(|out| {
+                println!("{out}");
+                EXIT_PASS
+            })
+        }
+        Commands::Ratchet(args) => {
+            cmd_ratchet::run_ratchet(&repo_root, args.action, args.mode.map(Into::into)).map(
+                |(code, out)| {
+                    println!("{out}");
+                    code
+                },
+            )
+        }
+        Commands::Explain(args) => cmd_explain::run_explain(&args.rule_id).map(|out| {
+            println!("{out}");
+            EXIT_PASS
+        }),
+    };
+
+    match result {
+        Ok(code) => exit_code_from_i32(code),
+        Err(err) => {
+            eprintln!("error: {err}");
+            exit_code_from_i32(err.exit_code())
+        }
+    }
+}
+
+fn exit_code_from_i32(code: i32) -> ExitCode {
+    ExitCode::from(u8::try_from(code.clamp(0, 255)).unwrap_or(3))
+}
