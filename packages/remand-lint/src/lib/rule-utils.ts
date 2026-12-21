@@ -11,34 +11,61 @@ export interface RuleNode extends EstreeNode {
 }
 
 export interface SourceComment {
-  type: "Line" | "Block";
+  type: "Line" | "Block" | "Shebang" | "Hashbang";
   value: string;
   loc?: SourceLocation;
   range?: [number, number];
 }
 
 export interface RuleSourceCode {
-  ast?: RuleNode;
+  ast?: unknown;
+  text?: string;
+  lines?: readonly string[];
   getAllComments?: () => SourceComment[];
+  getLines?: () => readonly string[];
   getText?: (node?: unknown) => string;
   getCommentsBefore?: (node: unknown) => SourceComment[];
 }
+
+export type ReportDescriptor =
+  | { node: unknown; message: string }
+  | { loc: SourceLocation; message: string };
 
 export interface RuleContext {
   filename?: string;
   physicalFilename?: string;
   options?: readonly unknown[];
   sourceCode?: RuleSourceCode;
-  report: (descriptor: { node: unknown; message: string }) => void;
+  report: (descriptor: ReportDescriptor) => void;
 }
 
 export type RuleVisitor = Record<string, (node: RuleNode) => void>;
 
+export type JsonSchemaTypeName =
+  | "string"
+  | "number"
+  | "integer"
+  | "boolean"
+  | "object"
+  | "array"
+  | "null";
+
+export interface RuleSchemaObject {
+  type?: JsonSchemaTypeName | JsonSchemaTypeName[] | undefined;
+  properties?: Record<string, RuleSchemaObject> | undefined;
+  items?: RuleSchemaObject | RuleSchemaObject[] | undefined;
+  additionalProperties?: boolean | RuleSchemaObject | undefined;
+  enum?: Array<string | number | boolean | null> | undefined;
+  required?: string[] | undefined;
+  minimum?: number | undefined;
+  maximum?: number | undefined;
+}
+
 export interface RuleModule {
   meta: {
     type: "problem" | "suggestion";
-    docs?: { description?: string };
-    schema?: unknown;
+    docs?: { description?: string | undefined } | undefined;
+    schema?: false | RuleSchemaObject | RuleSchemaObject[] | undefined;
   };
   create: (context: RuleContext) => RuleVisitor;
 }

@@ -1,0 +1,25 @@
+{
+  "jsPlugins": [
+    {
+      "name": "remand-lint",
+      "specifier": "@judexlabs/remand-lint"
+    }
+  ],
+  "rules": {
+    "remand-lint/no-test-doubles": "error",
+    "remand-lint/no-fixed-sleep": "error",
+    "remand-lint/no-flake-masking": "error",
+    "remand-lint/no-unsignaled-poll": "error",
+    "remand-lint/no-conditional-expect": "error",
+    "remand-lint/no-silent-catch": "error",
+    "remand-lint/no-imported-mutation": "error",
+    "remand-lint/no-elapsed-time-bound": "error",
+    "remand-lint/no-cold-start-in-test": "error",
+    "remand-lint/strict-msw": "error",
+    "remand-lint/no-double-type-assertion": "error",
+    "remand-lint/no-unsafe-type-escape": "error",
+    "remand-lint/contract-comments": "error",
+    "remand-lint/max-exports-per-module": "error",
+    "remand-lint/package-exports": "error"
+  }
+}

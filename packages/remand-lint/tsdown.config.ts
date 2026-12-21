@@ -6,8 +6,11 @@ export default defineConfig({
     eslint: "src/eslint-configs.ts",
   },
   format: ["esm"],
+  fixedExtension: false,
   dts: true,
   clean: true,
   target: "node22",
-  external: ["@babel/parser", "@oxlint/plugins", "oxc-resolver", "zod"],
+  deps: {
+    neverBundle: ["@babel/parser", "@oxlint/plugins", "oxc-resolver", "zod"],
+  },
 });

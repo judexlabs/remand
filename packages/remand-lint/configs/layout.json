@@ -1,0 +1,12 @@
+{
+  "jsPlugins": [
+    {
+      "name": "remand-lint",
+      "specifier": "@judexlabs/remand-lint"
+    }
+  ],
+  "rules": {
+    "remand-lint/max-exports-per-module": "error",
+    "remand-lint/package-exports": "error"
+  }
+}

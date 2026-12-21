@@ -1,6 +1,5 @@
-import { readFileSync, statSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import rawCatalog from "../../../catalog/rules.json" with { type: "json" };
 
 const CatalogRuleSchema = z.object({
   id: z.string().min(1),
@@ -21,24 +20,17 @@ const CatalogSchema = z.array(CatalogRuleSchema);
 
 export type CatalogRule = z.infer<typeof CatalogRuleSchema>;
 
-const CATALOG_PATH = fileURLToPath(new URL("../../../catalog/rules.json", import.meta.url));
-
-let cachedMtimeMs: number | null = null;
 let cachedRules: readonly CatalogRule[] | null = null;
 
 /**
- * Load and validate Remand's canonical rule catalog from `catalog/rules.json`.
+ * Return Remand's canonical bundled rule catalog validated against the schema.
  */
 export function loadRuleCatalog(): readonly CatalogRule[] {
-  const mtimeMs = statSync(CATALOG_PATH).mtimeMs;
-  if (cachedRules !== null && cachedMtimeMs === mtimeMs) {
+  if (cachedRules !== null) {
     return cachedRules;
   }
-  const raw = readFileSync(CATALOG_PATH, "utf8");
-  const parsed = CatalogSchema.parse(JSON.parse(raw));
-  cachedMtimeMs = mtimeMs;
-  cachedRules = parsed;
-  return parsed;
+  cachedRules = CatalogSchema.parse(rawCatalog);
+  return cachedRules;
 }
 
 /**
@@ -51,7 +43,7 @@ export function getLintRuleEntry(lintRuleName: string): CatalogRule | undefined 
 }
 
 /**
- * Format a compact AX diagnostic message directly from `catalog/rules.json`.
+ * Format a compact AX diagnostic message directly from the bundled rule catalog.
  */
 export function formatRuleMessage(lintRuleName: string, summary?: string): string {
   const rule = getLintRuleEntry(lintRuleName);
