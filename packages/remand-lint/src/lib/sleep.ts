@@ -1,11 +1,10 @@
-import type { EstreeNode } from "./ast.js";
+import { unwrapExpression, type EstreeNode } from "./ast.js";
 import type { ParsedProgram } from "./resolver.js";
 import {
   collectImportDeclaration,
   findObjectProperty,
   getAnyPropertyKey,
   getAnyStaticString,
-  subtreeContains,
   type ImportBinding,
 } from "./rule-utils.js";
 
@@ -13,7 +12,7 @@ const TIMERS_MODULE_RE = /^(?:node:)?timers(?:\/promises)?$/;
 const GLOBAL_TIMER_OBJECTS = new Set(["globalThis", "window", "self"]);
 const NETWORKIDLE_OPTION_METHODS = new Set(["goto", "reload", "waitForNavigation"]);
 
-export type SleepKind = "timer" | "playwright" | null;
+export type SleepKind = "timer" | "wallclock" | "playwright" | null;
 
 function getCrossAstMemberChain(node: unknown): string[] | null {
   if (!node || typeof node !== "object") {
@@ -100,7 +99,7 @@ export function classifyDirectSleepCall(
       return "timer";
     }
     if (chain.length === 2 && first === "Bun" && (second === "sleep" || second === "sleepSync")) {
-      return "timer";
+      return "wallclock";
     }
     if (chain.length === 1 && first !== undefined && namedImports) {
       const binding = namedImports.get(first);
@@ -154,6 +153,10 @@ function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown | 
   }
   for (const stmt of ast.body) {
     if (stmt.type === "ExportDefaultDeclaration" && exportName === "default") {
+      const decl = unwrapExpression(stmt.declaration);
+      if (decl?.type === "Identifier" && typeof decl["name"] === "string") {
+        return findLocalDeclaration(ast, decl["name"]);
+      }
       return stmt.declaration;
     }
     if (stmt.type !== "ExportNamedDeclaration" || stmt.source) {
@@ -200,10 +203,100 @@ function findLocalDeclaration(ast: ParsedProgram, localName: string): unknown | 
   return null;
 }
 
+const SLEEP_WALK_SKIP = new Set([
+  "loc",
+  "range",
+  "start",
+  "end",
+  "parent",
+  "tokens",
+  "comments",
+  "typeAnnotation",
+  "typeParameters",
+  "typeArguments",
+  "superTypeParameters",
+  "superTypeArguments",
+  "returnType",
+  "implements",
+]);
+
+function strongerSleepKind(current: SleepKind, candidate: SleepKind): SleepKind {
+  if (candidate === "playwright" || current === "playwright") {
+    return "playwright";
+  }
+  if (candidate === "wallclock" || current === "wallclock") {
+    return "wallclock";
+  }
+  return candidate ?? current;
+}
+
+function classifySubtreeSleep(
+  ast: ParsedProgram,
+  root: unknown,
+  named: ReadonlyMap<string, ImportBinding>,
+  namespaces: ReadonlyMap<string, string>,
+  visitedLocals: Set<string>,
+): SleepKind {
+  const visit = (value: unknown): SleepKind => {
+    if (!value || typeof value !== "object") {
+      return null;
+    }
+    if (Array.isArray(value)) {
+      let best: SleepKind = null;
+      for (const item of value) {
+        best = strongerSleepKind(best, visit(item));
+        if (best === "playwright") {
+          return best;
+        }
+      }
+      return best;
+    }
+    const rec = value as Record<string, unknown>;
+    if (typeof rec["type"] !== "string") {
+      return null;
+    }
+    const node = rec as EstreeNode;
+    let best: SleepKind = classifyDirectSleepCall(node, named, namespaces);
+    if (best === "playwright") {
+      return best;
+    }
+    if (node.type === "CallExpression" || node.type === "OptionalCallExpression") {
+      const callee = unwrapExpression(node["callee"]);
+      if (callee?.type === "Identifier" && typeof callee["name"] === "string") {
+        const localName = callee["name"];
+        if (!named.has(localName) && !namespaces.has(localName) && !visitedLocals.has(localName)) {
+          const localDecl = findLocalDeclaration(ast, localName);
+          if (localDecl !== null) {
+            visitedLocals.add(localName);
+            best = strongerSleepKind(
+              best,
+              classifySubtreeSleep(ast, localDecl, named, namespaces, visitedLocals),
+            );
+            if (best === "playwright") {
+              return best;
+            }
+          }
+        }
+      }
+    }
+    for (const [key, child] of Object.entries(rec)) {
+      if (SLEEP_WALK_SKIP.has(key)) {
+        continue;
+      }
+      best = strongerSleepKind(best, visit(child));
+      if (best === "playwright") {
+        return best;
+      }
+    }
+    return best;
+  };
+  return visit(root);
+}
+
 /**
- * Predicate for `traceExportedHelper` that detects fixed sleeps inside an exported helper.
+ * Classify the strongest sleep kind inside an exported helper (`playwright` > `wallclock` > `timer`).
  */
-export function exportedHelperContainsSleep(ast: ParsedProgram, exportName: string): boolean {
+export function classifyExportedHelperSleep(ast: ParsedProgram, exportName: string): SleepKind {
   const named = new Map<string, ImportBinding>();
   const namespaces = new Map<string, string>();
   for (const stmt of ast.body) {
@@ -211,7 +304,18 @@ export function exportedHelperContainsSleep(ast: ParsedProgram, exportName: stri
   }
   const target = findExportedSubtree(ast, exportName);
   if (target === null) {
-    return false;
+    return null;
   }
-  return subtreeContains(target, (node) => classifyDirectSleepCall(node, named, namespaces) !== null);
+  const visitedLocals = new Set<string>();
+  if (exportName !== "*" && exportName !== "default") {
+    visitedLocals.add(exportName);
+  }
+  return classifySubtreeSleep(ast, target, named, namespaces, visitedLocals);
+}
+
+/**
+ * Predicate for `traceExportedHelper` that detects fixed sleeps inside an exported helper.
+ */
+export function exportedHelperContainsSleep(ast: ParsedProgram, exportName: string): boolean {
+  return classifyExportedHelperSleep(ast, exportName) !== null;
 }

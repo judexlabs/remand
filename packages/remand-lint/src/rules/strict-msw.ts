@@ -50,6 +50,17 @@ function isCallToFactory(
   return false;
 }
 
+function resolveOptionsNode(
+  arg: unknown,
+  objectConsts: ReadonlyMap<string, EstreeNode>,
+): EstreeNode | null {
+  let resolved = unwrapExpression(arg);
+  if (resolved?.type === "Identifier" && typeof resolved["name"] === "string") {
+    resolved = objectConsts.get(resolved["name"]) ?? resolved;
+  }
+  return resolved;
+}
+
 function validateMswOptions(
   arg: unknown,
   objectConsts: ReadonlyMap<string, EstreeNode>,
@@ -57,13 +68,7 @@ function validateMswOptions(
   if (arg === undefined) {
     return 'Missing `{ onUnhandledRequest: "error" }` option.';
   }
-  let resolved = unwrapExpression(arg);
-  if (resolved?.type === "Identifier" && typeof resolved["name"] === "string") {
-    const stored = objectConsts.get(resolved["name"]);
-    if (stored) {
-      resolved = stored;
-    }
-  }
+  const resolved = resolveOptionsNode(arg, objectConsts);
   if (!resolved || resolved.type !== "ObjectExpression") {
     return 'MSW listener options must explicitly set `onUnhandledRequest: "error"`.';
   }
@@ -176,7 +181,12 @@ const rule: RuleModule = {
           if (args.length === 0 && receiverName !== "server" && receiverName !== "mswServer") {
             return;
           }
-          if (args.length >= 1 && !getObjectProperty(args[0], "onUnhandledRequest") && !getObjectProperty(args[0], "onUnhandledFrame")) {
+          const resolvedArg = args.length >= 1 ? resolveOptionsNode(args[0], objectConsts) : null;
+          if (
+            args.length >= 1 &&
+            !getObjectProperty(resolvedArg, "onUnhandledRequest") &&
+            !getObjectProperty(resolvedArg, "onUnhandledFrame")
+          ) {
             return;
           }
         }

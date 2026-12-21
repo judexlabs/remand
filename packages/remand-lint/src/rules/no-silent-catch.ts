@@ -2,6 +2,17 @@ import { formatRuleMessage } from "../catalog.js";
 import { unwrapExpression, type EstreeNode } from "../lib/ast.js";
 import { type RuleContext, type RuleModule, type RuleNode, type RuleVisitor } from "../lib/rule-utils.js";
 
+function isDiscardingVoidOperand(node: unknown): boolean {
+  const operand = unwrapExpression(node);
+  if (!operand) {
+    return true;
+  }
+  if (operand.type === "Identifier" || operand.type === "Literal") {
+    return true;
+  }
+  return operand.type === "UnaryExpression" && operand["operator"] === "void" && isDiscardingVoidOperand(operand["argument"]);
+}
+
 function isDiscardingExpression(node: unknown): boolean {
   const target = unwrapExpression(node);
   if (!target) {
@@ -14,7 +25,7 @@ function isDiscardingExpression(node: unknown): boolean {
     return true;
   }
   if (target.type === "UnaryExpression" && target["operator"] === "void") {
-    return true;
+    return isDiscardingVoidOperand(target["argument"]);
   }
   return false;
 }

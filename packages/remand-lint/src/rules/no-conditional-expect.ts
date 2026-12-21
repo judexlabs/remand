@@ -18,7 +18,6 @@ const EXPECT_MODIFIERS = new Set(["soft", "poll", "element"]);
 interface FnScope {
   isTestBody: boolean;
   hasGuardedReturn: boolean;
-  loopDepth: number;
 }
 
 function isExpectCall(node: EstreeNode): boolean {
@@ -82,26 +81,11 @@ const rule: RuleModule = {
       fnScopes.push({
         isTestBody: testCallbacks.has(node),
         hasGuardedReturn: false,
-        loopDepth: 0,
       });
     };
 
     const exitFn = (): void => {
       fnScopes.pop();
-    };
-
-    const enterLoop = (): void => {
-      const scope = currentFn();
-      if (scope) {
-        scope.loopDepth += 1;
-      }
-    };
-
-    const exitLoop = (): void => {
-      const scope = currentFn();
-      if (scope) {
-        scope.loopDepth = Math.max(0, scope.loopDepth - 1);
-      }
     };
 
     return {
@@ -114,7 +98,6 @@ const rule: RuleModule = {
         if (
           scope &&
           scope.isTestBody &&
-          scope.loopDepth === 0 &&
           (containsReturnInCurrentFn(node["consequent"]) || containsReturnInCurrentFn(node["alternate"]))
         ) {
           scope.hasGuardedReturn = true;
@@ -128,7 +111,7 @@ const rule: RuleModule = {
       },
       "SwitchStatement:exit"(node: RuleNode) {
         const scope = currentFn();
-        if (scope && scope.isTestBody && scope.loopDepth === 0 && containsReturnInCurrentFn(node["cases"])) {
+        if (scope && scope.isTestBody && containsReturnInCurrentFn(node["cases"])) {
           scope.hasGuardedReturn = true;
         }
       },
@@ -145,16 +128,6 @@ const rule: RuleModule = {
       "CatchClause:exit"() {
         branchDepth = Math.max(0, branchDepth - 1);
       },
-      ForStatement: enterLoop,
-      "ForStatement:exit": exitLoop,
-      ForInStatement: enterLoop,
-      "ForInStatement:exit": exitLoop,
-      ForOfStatement: enterLoop,
-      "ForOfStatement:exit": exitLoop,
-      WhileStatement: enterLoop,
-      "WhileStatement:exit": exitLoop,
-      DoWhileStatement: enterLoop,
-      "DoWhileStatement:exit": exitLoop,
       FunctionDeclaration: enterFn,
       FunctionExpression: enterFn,
       ArrowFunctionExpression: enterFn,

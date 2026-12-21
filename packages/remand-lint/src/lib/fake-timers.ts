@@ -63,11 +63,11 @@ export function createFakeTimerTracker(): FakeTimerTracker {
       return;
     }
     top.fakeTimers = active;
-    if (top.kind === "setupHook" && active) {
+    if (top.kind === "setupHook") {
       for (let i = stack.length - 2; i >= 0; i -= 1) {
         const entry = stack[i];
         if (entry && (entry.kind === "suite" || entry.kind === "program")) {
-          entry.fakeTimers = true;
+          entry.fakeTimers = active;
           break;
         }
       }

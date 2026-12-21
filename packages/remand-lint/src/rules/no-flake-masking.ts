@@ -14,12 +14,19 @@ import {
 import { isTestOrFixtureFile } from "../lib/test-context.js";
 
 const TEST_CONFIG_RE = /(?:^|\/)(?:vitest|playwright|jest|vite)\.config\.[cm]?[jt]sx?$/i;
+const VITE_CONFIG_RE = /(?:^|\/)(?:vitest|vite)\.config\.[cm]?[jt]sx?$/i;
+const PLAYWRIGHT_CONFIG_RE = /(?:^|\/)playwright\.config\.[cm]?[jt]sx?$/i;
+const JEST_CONFIG_RE = /(?:^|\/)jest\.config\.[cm]?[jt]sx?$/i;
 const RETRY_KEYS = new Set(["retry", "retries"]);
 const CONFIG_TIMEOUT_KEYS = new Set(["timeout", "testTimeout", "hookTimeout", "teardownTimeout"]);
 const ALWAYS_TIMEOUT_KEYS = new Set(["testTimeout", "hookTimeout", "teardownTimeout"]);
 
+function normalizeConfigPath(filename: string): string {
+  return filename.replaceAll("\\", "/");
+}
+
 function isTestConfigFile(filename: string): boolean {
-  return TEST_CONFIG_RE.test(filename.replaceAll("\\", "/"));
+  return TEST_CONFIG_RE.test(normalizeConfigPath(filename));
 }
 
 function isNonZeroRetryValue(value: unknown): boolean {
@@ -58,13 +65,37 @@ const rule: RuleModule = {
   },
   create(context: RuleContext): RuleVisitor {
     const filename = getRuleFilename(context);
+    const normalized = normalizeConfigPath(filename);
     const inConfig = isTestConfigFile(filename);
+    const inViteConfig = VITE_CONFIG_RE.test(normalized);
+    const inPlaywrightConfig = PLAYWRIGHT_CONFIG_RE.test(normalized);
+    const inJestConfig = JEST_CONFIG_RE.test(normalized);
     const inTest = isTestOrFixtureFile(filename);
     if (!inConfig && !inTest) {
       return {};
     }
 
+    const reportedNodes = new WeakSet<object>();
+    let viteTestDepth = 0;
+    let webServerDepth = 0;
+
+    const isInEnforcedConfigSection = (): boolean => {
+      if (inViteConfig) {
+        return viteTestDepth > 0;
+      }
+      if (inPlaywrightConfig) {
+        return webServerDepth === 0;
+      }
+      return inJestConfig;
+    };
+
     const report = (node: unknown, detail: string): void => {
+      if (typeof node === "object" && node !== null) {
+        if (reportedNodes.has(node)) {
+          return;
+        }
+        reportedNodes.add(node);
+      }
       context.report({
         node,
         message: formatRuleMessage("no-flake-masking", `Flake masking detected (${detail}).`),
@@ -99,16 +130,33 @@ const rule: RuleModule = {
         if (key === null) {
           return;
         }
-        if (ALWAYS_TIMEOUT_KEYS.has(key)) {
+        if (inViteConfig && key === "test") {
+          viteTestDepth += 1;
+          return;
+        }
+        if (inPlaywrightConfig && key === "webServer") {
+          webServerDepth += 1;
+          return;
+        }
+        if (ALWAYS_TIMEOUT_KEYS.has(key) && (!inConfig || isInEnforcedConfigSection())) {
           report(node, `${key} configuration`);
           return;
         }
-        if (inConfig) {
+        if (inConfig && isInEnforcedConfigSection()) {
           if (RETRY_KEYS.has(key) && isNonZeroRetryValue(node["value"])) {
             report(node, `${key} configuration`);
           } else if (key === "timeout") {
             report(node, "timeout configuration");
           }
+        }
+      },
+      "Property:exit"(node: RuleNode) {
+        const key = getPropertyKey(node);
+        if (inViteConfig && key === "test") {
+          viteTestDepth = Math.max(0, viteTestDepth - 1);
+        }
+        if (inPlaywrightConfig && key === "webServer") {
+          webServerDepth = Math.max(0, webServerDepth - 1);
         }
       },
       CallExpression(node: RuleNode) {

@@ -11,10 +11,14 @@ import {
   type RuleNode,
   type RuleVisitor,
 } from "../lib/rule-utils.js";
-import { classifyDirectSleepCall, exportedHelperContainsSleep } from "../lib/sleep.js";
+import { classifyDirectSleepCall, classifyExportedHelperSleep } from "../lib/sleep.js";
 import { isTestOrFixtureFile } from "../lib/test-context.js";
 
 const TIMERS_MODULE_RE = /^(?:node:)?timers(?:\/promises)?$/;
+
+function isNonTimerSleepKind(kind: ReturnType<typeof classifyExportedHelperSleep>): boolean {
+  return kind === "playwright" || kind === "wallclock";
+}
 
 const rule: RuleModule = {
   meta: {
@@ -35,16 +39,25 @@ const rule: RuleModule = {
     const namespaceImports = new Map<string, string>();
     const traceCache = new Map<string, boolean>();
 
-    const isSleepHelper = (source: string, exportName: string): boolean => {
+    const isSleepHelper = (source: string, exportName: string, nonTimerOnly: boolean): boolean => {
       if (source.startsWith("node:") || TIMERS_MODULE_RE.test(source)) {
         return false;
       }
-      const key = `${source}\0${exportName}`;
+      const key = `${nonTimerOnly ? "nontimer" : "any"}\0${source}\0${exportName}`;
       const cached = traceCache.get(key);
       if (cached !== undefined) {
         return cached;
       }
-      const found = traceExportedHelper(filename, source, exportName, exportedHelperContainsSleep, 3);
+      const found = traceExportedHelper(
+        filename,
+        source,
+        exportName,
+        (ast, name) => {
+          const kind = classifyExportedHelperSleep(ast, name);
+          return nonTimerOnly ? isNonTimerSleepKind(kind) : kind !== null;
+        },
+        3,
+      );
       traceCache.set(key, found);
       return found;
     };
@@ -71,6 +84,13 @@ const rule: RuleModule = {
           });
           return;
         }
+        if (directKind === "wallclock") {
+          context.report({
+            node,
+            message: formatRuleMessage("no-fixed-sleep", "Avoid fixed wall-clock sleep (not controlled by fake timers)."),
+          });
+          return;
+        }
         if (directKind === "timer") {
           if (!fakeTimers.isActive()) {
             context.report({
@@ -81,7 +101,7 @@ const rule: RuleModule = {
           return;
         }
 
-        if (fakeTimers.isActive() || filename.length === 0) {
+        if (filename.length === 0) {
           return;
         }
 
@@ -94,10 +114,11 @@ const rule: RuleModule = {
         if (first === undefined) {
           return;
         }
+        const nonTimerOnly = fakeTimers.isActive();
 
         if (chain.length === 1) {
           const binding = namedImports.get(first);
-          if (binding && isSleepHelper(binding.source, binding.importedName)) {
+          if (binding && isSleepHelper(binding.source, binding.importedName, nonTimerOnly)) {
             context.report({
               node,
               message: formatRuleMessage(
@@ -111,7 +132,7 @@ const rule: RuleModule = {
 
         if (chain.length === 2 && chain[1] !== undefined) {
           const nsSource = namespaceImports.get(first);
-          if (nsSource !== undefined && isSleepHelper(nsSource, chain[1])) {
+          if (nsSource !== undefined && isSleepHelper(nsSource, chain[1], nonTimerOnly)) {
             context.report({
               node,
               message: formatRuleMessage(
