@@ -1,0 +1,53 @@
+{
+  "name": "@judexlabs/remand-lint",
+  "version": "0.1.0",
+  "description": "Zero-compromise honesty, test-integrity, type-safety, and layout lint rules for Oxlint and ESLint v9+.",
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "dist",
+    "configs"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./eslint": {
+      "types": "./dist/eslint.d.ts",
+      "import": "./dist/eslint.js"
+    },
+    "./oxlint/recommended": "./configs/recommended.json",
+    "./oxlint/strict": "./configs/strict.json",
+    "./oxlint/layout": "./configs/layout.json",
+    "./oxlint/all": "./configs/all.json",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.9",
+    "@oxlint/plugins": "^1.98.0",
+    "oxc-resolver": "^11.25.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@typescript-eslint/parser": "~8.76.0",
+    "eslint": "^10.17.0",
+    "oxlint": "^1.98.0",
+    "tsdown": "^0.23.11",
+    "typescript": "^6.0.3",
+    "vite-plus": "^1.11.1",
+    "vitest": "^5.1.2"
+  }
+}
