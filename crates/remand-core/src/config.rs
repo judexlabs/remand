@@ -114,6 +114,7 @@ impl<'de> Deserialize<'de> for Toggle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RemandConfig {
     #[serde(default = "default_version")]
     pub version: u32,
@@ -149,6 +150,7 @@ impl Default for RemandConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GateConfig {
     #[serde(default)]
     pub default_mode: Mode,
@@ -169,6 +171,7 @@ impl Default for GateConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IgnoreConfig {
     #[serde(default = "default_ignore_paths")]
     pub paths: Vec<String>,
@@ -183,6 +186,7 @@ impl Default for IgnoreConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DiffConfig {
     #[serde(default = "default_diff_base")]
     pub base: String,
@@ -203,6 +207,7 @@ impl Default for DiffConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EvidenceConfig {
     #[serde(default)]
     pub require_receipt: bool,
@@ -223,6 +228,7 @@ impl Default for EvidenceConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GuardsConfig {
     #[serde(default)]
     pub contract_comments: CommentScope,
@@ -246,6 +252,7 @@ impl Default for GuardsConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AdaptersConfig {
     #[serde(default)]
     pub ts: TsAdapterConfig,
@@ -258,12 +265,14 @@ pub struct AdaptersConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AdapterToggleConfig {
     #[serde(default)]
     pub enabled: Toggle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TsAdapterConfig {
     #[serde(default)]
     pub enabled: Toggle,
@@ -281,6 +290,7 @@ impl Default for TsAdapterConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GoAdapterConfig {
     #[serde(default)]
     pub enabled: Toggle,
@@ -289,6 +299,7 @@ pub struct GoAdapterConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RatchetConfig {
     #[serde(default)]
     pub max_file_lines: BTreeMap<String, usize>,
@@ -578,5 +589,24 @@ allow_go_vet_fallback = true
             parse_config(bad_runner, Path::new("remand.toml")),
             Err(ConfigError::InvalidTsRunner { found }) if found == "biome"
         ));
+    }
+
+    #[test]
+    fn rejects_unknown_sections_fields_and_ratchet_tables() {
+        let cases = [
+            "[gards]\nmax_file_lines = 800\n",
+            "[evidence]\nrequire_reciept = true\n",
+            "[adapters.go]\nallow_go_vet_fallbak = true\n",
+            "[ratchet.unknown_table]\n\"src/a.ts\" = 1\n",
+        ];
+        for raw in cases {
+            assert!(
+                matches!(
+                    parse_config(raw, Path::new("remand.toml")),
+                    Err(ConfigError::Parse { .. })
+                ),
+                "expected Parse error for:\n{raw}"
+            );
+        }
     }
 }
