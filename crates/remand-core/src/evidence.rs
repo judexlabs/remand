@@ -2,7 +2,7 @@
 #[path = "evidence_tests.rs"]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -360,37 +360,74 @@ fn scope_has_tests(
 }
 
 fn allowed_skipped_for_scope(config: &RemandConfig, language: &str, norm_scope: &str) -> usize {
-    let qualified = format!("{language}:{norm_scope}");
     let prefix = format!("{norm_scope}/");
     let mut qualified_cap = None;
-    let mut child_matched = false;
-    let mut child_sum = 0usize;
+    let mut exact_cap = None;
+    let mut unqualified_children: BTreeMap<String, usize> = BTreeMap::new();
+    let mut same_lang_children: BTreeMap<String, usize> = BTreeMap::new();
 
     for (raw_key, &cap) in &config.ratchet.skipped_tests {
-        let key = normalize_scope(raw_key);
-        if key == norm_scope {
-            return cap;
-        }
-        if key == qualified {
-            qualified_cap = Some(cap);
-            continue;
-        }
-        if key.contains(':') {
-            continue;
-        }
-        if norm_scope == "." || key.starts_with(&prefix) {
-            child_matched = true;
-            child_sum = child_sum.saturating_add(cap);
+        let (key_lang, key_scope) = parse_ratchet_key(raw_key);
+        match key_lang {
+            Some(lang) if lang != language => continue,
+            Some(_) if key_scope == norm_scope => {
+                qualified_cap = Some(cap);
+            }
+            None if key_scope == norm_scope => {
+                exact_cap = Some(cap);
+            }
+            Some(_) => {
+                if norm_scope == "." || key_scope.starts_with(&prefix) {
+                    same_lang_children.insert(key_scope, cap);
+                }
+            }
+            None => {
+                if norm_scope == "." || key_scope.starts_with(&prefix) {
+                    unqualified_children.insert(key_scope, cap);
+                }
+            }
         }
     }
 
     if let Some(cap) = qualified_cap {
-        cap
-    } else if child_matched {
-        child_sum
-    } else {
-        config.evidence.max_skipped_tests
+        return cap;
     }
+    if let Some(cap) = exact_cap {
+        return cap;
+    }
+
+    for (key, cap) in same_lang_children {
+        unqualified_children.insert(key, cap);
+    }
+    if unqualified_children.is_empty() {
+        return config.evidence.max_skipped_tests;
+    }
+
+    let mut total = 0usize;
+    for (key, &cap) in &unqualified_children {
+        if !has_parent_key(key, &unqualified_children) {
+            total = total.saturating_add(cap);
+        }
+    }
+    total
+}
+
+fn parse_ratchet_key(raw_key: &str) -> (Option<&str>, String) {
+    match raw_key.split_once(':') {
+        Some((lang, scope)) => (Some(lang), normalize_scope(scope)),
+        None => (None, normalize_scope(raw_key)),
+    }
+}
+
+fn has_parent_key(key: &str, keys: &BTreeMap<String, usize>) -> bool {
+    let mut search_from = key.len();
+    while let Some(slash) = key[..search_from].rfind('/') {
+        if keys.contains_key(&key[..slash]) {
+            return true;
+        }
+        search_from = slash;
+    }
+    false
 }
 
 fn normalize_path(raw: &str) -> String {

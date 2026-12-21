@@ -354,3 +354,88 @@ fn scope_mismatch_emits_rmd_evd_004() {
         .unwrap_or_else(|err| panic!("verify_evidence repo_wide: {err}"));
     assert!(covered.is_empty(), "repo-wide scope `.` covers subpackage");
 }
+
+#[test]
+fn skipped_ratchet_prefers_qualified_key_and_avoids_nested_double_counting() {
+    let dir = make_tempdir();
+    write_file(dir.path(), "crates/lib/src/a.rs", "pub fn a() {}\n");
+    let mut cfg = test_config();
+    let hash = tree_hash(dir.path(), &cfg);
+    let diff = diff_with(dir.path(), vec![modified("crates/lib/src/a.rs")]);
+    let scopes = vec![("rust".to_owned(), "crates/lib".to_owned())];
+    let with_tests = HashSet::from([("rust".to_owned(), "crates/lib".to_owned())]);
+
+    let receipt_two_skipped = TestReceipt {
+        schema_version: RECEIPT_SCHEMA_VERSION,
+        tree_hash: hash.clone(),
+        generated_at_epoch_s: 1_700_000_000,
+        scopes: vec![scope_entry("rust", "crates/lib", 5, 0, 2, 0, &hash)],
+    };
+    write_receipt(dir.path(), &cfg, &receipt_two_skipped)
+        .unwrap_or_else(|err| panic!("write_receipt: {err}"));
+
+    // Qualified key lower than unqualified key must win (1 < 2 -> RMD-EVD-003).
+    cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 3);
+    cfg.ratchet
+        .skipped_tests
+        .insert("rust:crates/lib".to_owned(), 1);
+    cfg.ratchet
+        .skipped_tests
+        .insert("ts:crates/lib".to_owned(), 5);
+    let qualified_lower = verify_evidence(dir.path(), &cfg, &diff, &scopes, &with_tests)
+        .unwrap_or_else(|err| panic!("verify_evidence qualified lower: {err}"));
+    assert_eq!(rule_ids(&qualified_lower), vec!["RMD-EVD-003"]);
+
+    // Qualified key higher than unqualified key must win (2 >= 2 -> pass).
+    cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 0);
+    cfg.ratchet
+        .skipped_tests
+        .insert("rust:crates/lib".to_owned(), 2);
+    let qualified_higher = verify_evidence(dir.path(), &cfg, &diff, &scopes, &with_tests)
+        .unwrap_or_else(|err| panic!("verify_evidence qualified higher: {err}"));
+    assert!(qualified_higher.is_empty());
+
+    // Other-language qualified key must be ignored so unqualified key applies (1 < 2 -> RMD-EVD-003).
+    cfg.ratchet.skipped_tests.clear();
+    cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 1);
+    cfg.ratchet
+        .skipped_tests
+        .insert("ts:crates/lib".to_owned(), 5);
+    let other_lang_ignored = verify_evidence(dir.path(), &cfg, &diff, &scopes, &with_tests)
+        .unwrap_or_else(|err| panic!("verify_evidence other lang: {err}"));
+    assert_eq!(rule_ids(&other_lang_ignored), vec!["RMD-EVD-003"]);
+
+    // For repo-wide scope `.`, nested child keys must not double-count (`crates/lib`: 2 + `crates/lib/src/a.rs`: 1 => 2, not 3).
+    let root_receipt_three = TestReceipt {
+        schema_version: RECEIPT_SCHEMA_VERSION,
+        tree_hash: hash.clone(),
+        generated_at_epoch_s: 1_700_000_001,
+        scopes: vec![scope_entry("rust", ".", 5, 0, 3, 0, &hash)],
+    };
+    write_receipt(dir.path(), &cfg, &root_receipt_three)
+        .unwrap_or_else(|err| panic!("write_receipt root: {err}"));
+    cfg.ratchet.skipped_tests.clear();
+    cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 2);
+    cfg.ratchet
+        .skipped_tests
+        .insert("crates/lib/src/a.rs".to_owned(), 1);
+    cfg.ratchet
+        .skipped_tests
+        .insert("ts:packages/other".to_owned(), 5);
+    let root_scopes = vec![("rust".to_owned(), ".".to_owned())];
+    let root_three = verify_evidence(dir.path(), &cfg, &diff, &root_scopes, &with_tests)
+        .unwrap_or_else(|err| panic!("verify_evidence root three: {err}"));
+    assert_eq!(rule_ids(&root_three), vec!["RMD-EVD-003"]);
+
+    let root_receipt_two = TestReceipt {
+        schema_version: RECEIPT_SCHEMA_VERSION,
+        tree_hash: hash,
+        generated_at_epoch_s: 1_700_000_002,
+        scopes: vec![scope_entry("rust", ".", 5, 0, 2, 0, "h")],
+    };
+    write_receipt(dir.path(), &cfg, &root_receipt_two)
+        .unwrap_or_else(|err| panic!("write_receipt root two: {err}"));
+    let root_two = verify_evidence(dir.path(), &cfg, &diff, &root_scopes, &with_tests)
+        .unwrap_or_else(|err| panic!("verify_evidence root two: {err}"));
+    assert!(root_two.is_empty());
+}
