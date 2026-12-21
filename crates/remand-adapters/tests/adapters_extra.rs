@@ -14,20 +14,16 @@ use remand_core::config::{RemandConfig, Toggle};
 fn remand_lint_active_detected_across_all_supported_config_files() {
     for (file, content) in [
         (
-            "package.json",
-            r#"{"devDependencies":{"@judexlabs/remand-lint":"0.1.0"}}"#,
-        ),
-        (
             ".oxlintrc.json",
-            r#"{"jsPlugins":["@judexlabs/remand-lint"]}"#,
+            r#"{"extends":["@judexlabs/remand-lint/oxlint/strict"]}"#,
         ),
         (
             "eslint.config.js",
-            "import remand from '@judexlabs/remand-lint'; export default [remand];",
+            "import { configs } from '@judexlabs/remand-lint/eslint'; export default [configs.strict];",
         ),
         (
             "vite.config.ts",
-            "export default { lint: { jsPlugins: ['@judexlabs/remand-lint'] } };",
+            "import remandLintAll from '@judexlabs/remand-lint/oxlint/all' with { type: 'json' }; export default { lint: { extends: [remandLintAll] } };",
         ),
     ] {
         let tmp = match tempfile::tempdir() {
@@ -57,7 +53,7 @@ fn ts_adapter_fallbacks_go_vet_toggle_and_zero_exit_malformed_json_guard() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
 
     let bad_ts_runner = FakeRunner::new(
@@ -78,17 +74,24 @@ fn ts_adapter_fallbacks_go_vet_toggle_and_zero_exit_malformed_json_guard() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let mut cfg = RemandConfig::default();
     cfg.adapters.go.allow_go_vet_fallback = true;
     let go_runner = FakeRunner::new(
-        &["go"],
-        vec![Ok(CommandOutput {
-            status: 1,
-            stdout: String::new(),
-            stderr: "# example.com/app\nmain.go:10:2: printf format mismatch\n".to_owned(),
-        })],
+        &["go", "gofmt"],
+        vec![
+            Ok(CommandOutput {
+                status: 1,
+                stdout: String::new(),
+                stderr: "# example.com/app\nmain.go:10:2: printf format mismatch\n".to_owned(),
+            }),
+            Ok(CommandOutput {
+                status: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            }),
+        ],
     );
     let go_adapter = GoAdapter::with_runner(go_runner);
     let go_out = go_adapter.check(&go_stack, &cfg, None);
@@ -122,10 +125,10 @@ fn golangci_lint_v2_flag_selected_when_version_reports_v2() {
         root: PathBuf::from("/repo"),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
-        &["golangci-lint"],
+        &["golangci-lint", "gofmt"],
         vec![
             Ok(CommandOutput {
                 status: 0,
@@ -135,6 +138,11 @@ fn golangci_lint_v2_flag_selected_when_version_reports_v2() {
             Ok(CommandOutput {
                 status: 0,
                 stdout: r#"{"issues":[]}"#.to_owned(),
+                stderr: String::new(),
+            }),
+            Ok(CommandOutput {
+                status: 0,
+                stdout: String::new(),
                 stderr: String::new(),
             }),
         ],
@@ -164,7 +172,7 @@ fn python_adapter_respects_existing_ruff_config_without_injecting_select() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["ruff"],
@@ -203,7 +211,7 @@ fn deleted_only_source_file_triggers_full_stack_check_for_ts_and_rust() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let ts_runner = FakeRunner::new(
         &["oxlint"],
@@ -226,7 +234,7 @@ fn deleted_only_source_file_triggers_full_stack_check_for_ts_and_rust() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let rust_runner = FakeRunner::new(
         &["cargo"],
@@ -284,7 +292,7 @@ fn ts_adapter_falls_back_to_eslint_when_vp_and_oxlint_missing() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let eslint_json = r#"[
         {
@@ -377,7 +385,7 @@ fn ts_adapter_test_reads_output_file_when_vp_emits_banner_stdout() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: true,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
 
     let json = r#"{"numPassedTests":35,"numFailedTests":0,"numPendingTests":1,"numTodoTests":2}"#;

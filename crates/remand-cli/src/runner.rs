@@ -74,6 +74,28 @@ pub fn resolve_repo_root(start: &Path) -> PathBuf {
     start.to_path_buf()
 }
 
+pub fn load_staged_config(repo_root: &Path) -> Result<RemandConfig, CliError> {
+    // WHY: Under `--staged`, read remand.toml from the git index (falling back to HEAD) so an
+    // unstaged working-tree edit cannot weaken governance or guard settings for staged changes.
+    for spec in [":remand.toml", "HEAD:remand.toml"] {
+        let output = Command::new("git")
+            .current_dir(repo_root)
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .args(["-c", "core.quotepath=false", "show", spec])
+            .output()
+            .map_err(|source| CliError::Io {
+                path: repo_root.join(CONFIG_FILE_NAME),
+                source,
+            })?;
+        if output.status.success() {
+            let raw = String::from_utf8(output.stdout)
+                .map_err(|err| CliError::Message(format!("invalid UTF-8 in git {spec}: {err}")))?;
+            return Ok(parse_config(&raw, Path::new(CONFIG_FILE_NAME))?);
+        }
+    }
+    Ok(RemandConfig::default())
+}
+
 pub fn base_governance_config(
     working_config: &RemandConfig,
     mode: Mode,

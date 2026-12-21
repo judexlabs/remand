@@ -5,6 +5,9 @@ on:
     branches: [release, main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   rust:
     name: Rust (fmt, clippy, test)
@@ -43,4 +46,22 @@ jobs:
       - run: pnpm --filter @judexlabs/remand-lint test
       - run: pnpm exec vp lint
       - run: cargo run --bin remand -- test
-      - run: cargo run --bin remand -- check --mode ci --require-evidence
+      - name: Run Remand self-check
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ -n "$PR_BASE_SHA" ]; then
+            BASE_REF="$PR_BASE_SHA"
+          elif [ -n "$PUSH_BEFORE_SHA" ] && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            BASE_REF="$PUSH_BEFORE_SHA"
+          elif git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+            BASE_REF="HEAD~1"
+          else
+            BASE_REF=""
+          fi
+          if [ -n "$BASE_REF" ]; then
+            cargo run --bin remand -- check --mode ci --require-evidence --base "$BASE_REF"
+          else
+            cargo run --bin remand -- check --mode ci --require-evidence
+          fi

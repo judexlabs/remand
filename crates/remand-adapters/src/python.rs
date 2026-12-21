@@ -120,7 +120,7 @@ impl<R: CommandRunner> LanguageAdapter for PythonAdapter<R> {
                 diagnostics: missing_tool_diagnostic("python", "ruff", &stack.scope, config)
                     .into_iter()
                     .collect(),
-                remand_lint_active: false,
+                ..AdapterCheckOutput::default()
             };
         }
 
@@ -179,7 +179,7 @@ impl<R: CommandRunner> LanguageAdapter for PythonAdapter<R> {
         diagnostics.extend(self.run_fmt(stack, config, true, &targets));
         AdapterCheckOutput {
             diagnostics,
-            remand_lint_active: false,
+            ..AdapterCheckOutput::default()
         }
     }
 

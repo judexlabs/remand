@@ -301,7 +301,15 @@ pub fn changed_scope_for_stack(
             }
         };
 
-        if rel.is_empty() || !extensions.iter().any(|ext| rel.ends_with(ext)) {
+        if rel.is_empty() {
+            continue;
+        }
+        let file_name = rel.rsplit('/').next().unwrap_or(&rel);
+        if is_full_trigger_config(&stack.language, file_name) {
+            // WHY: Config or manifest edits can affect every file in the stack even when no source file changed.
+            return ChangedScope::Full;
+        }
+        if !extensions.iter().any(|ext| rel.ends_with(ext)) {
             continue;
         }
         if !stack.root.is_dir() || stack.root.join(&rel).is_file() {
@@ -321,6 +329,26 @@ pub fn changed_scope_for_stack(
     existing.sort();
     existing.dedup();
     ChangedScope::Files(existing)
+}
+
+fn is_full_trigger_config(language: &str, file_name: &str) -> bool {
+    match language {
+        "ts" => {
+            file_name == "package.json"
+                || file_name == "tsconfig.json"
+                || (file_name.starts_with("tsconfig.") && file_name.ends_with(".json"))
+                || file_name.starts_with(".oxlintrc")
+                || file_name.starts_with("vite.config.")
+                || file_name.starts_with("vitest.config.")
+                || file_name.starts_with("eslint.config.")
+        }
+        "python" => matches!(file_name, "pyproject.toml" | "ruff.toml" | ".ruff.toml"),
+        "go" => matches!(
+            file_name,
+            "go.mod" | "go.sum" | ".golangci.yml" | ".golangci.yaml"
+        ),
+        _ => false,
+    }
 }
 
 #[cfg(test)]

@@ -62,15 +62,50 @@ pub(crate) fn check_file_tests(root: Node<'_>, ctx: &TestCheckContext<'_>) -> Ve
     diagnostics
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LangFamily {
+    JsTs,
+    Rust,
+    Python,
+    Go,
+}
+
+impl LangFamily {
+    fn from_lang(lang: GuardLang) -> Self {
+        match lang {
+            GuardLang::TypeScript | GuardLang::Tsx | GuardLang::JavaScript => Self::JsTs,
+            GuardLang::Rust => Self::Rust,
+            GuardLang::Python => Self::Python,
+            GuardLang::Go => Self::Go,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::JsTs => "js/ts",
+            Self::Rust => "rust",
+            Self::Python => "python",
+            Self::Go => "go",
+        }
+    }
+}
+
+#[derive(Default)]
+struct FamilyDelta {
+    total_base: TestCounts,
+    total_curr: TestCounts,
+    shrinking: BTreeMap<String, bool>,
+    waiver_in_file: BTreeSet<String>,
+}
+
 pub(crate) fn check_assertion_erosion(
     diff: &DiffSnapshot,
     exclude_set: &GlobSet,
     mode: Mode,
 ) -> Result<Vec<Diagnostic>, GuardError> {
-    let mut total_base = TestCounts::default();
-    let mut total_curr = TestCounts::default();
-    let mut shrinking: BTreeMap<String, bool> = BTreeMap::new();
-    let mut waiver_in_file: BTreeSet<String> = BTreeSet::new();
+    // WHY: Bucket deltas per language family so adding tests in one language cannot mask deleted
+    // assertions in another, while keeping same-language refactors/moves passing.
+    let mut by_family: BTreeMap<LangFamily, FamilyDelta> = BTreeMap::new();
 
     for changed in &diff.files {
         let curr_path = normalize_rel_path(&changed.path);
@@ -118,73 +153,113 @@ pub(crate) fn check_assertion_erosion(
             if mode != Mode::Agent
                 && (is_test || base_counts.test_blocks > 0 || base_counts.assertions > 0)
                 && has_added_test_waiver(tree.root_node(), content, lang, &changed.added_lines)
+                && let Some(curr_family) = curr_lang.map(LangFamily::from_lang)
             {
-                waiver_in_file.insert(curr_path.clone());
+                by_family
+                    .entry(curr_family)
+                    .or_default()
+                    .waiver_in_file
+                    .insert(curr_path.clone());
             }
         }
 
-        total_base.test_blocks += base_counts.test_blocks;
-        total_base.assertions += base_counts.assertions;
-        total_curr.test_blocks += curr_counts.test_blocks;
-        total_curr.assertions += curr_counts.assertions;
+        let base_family = include_base
+            .then_some(base_lang)
+            .flatten()
+            .map(LangFamily::from_lang);
+        let curr_family = include_curr
+            .then_some(curr_lang)
+            .flatten()
+            .map(LangFamily::from_lang);
 
-        if curr_counts.test_blocks < base_counts.test_blocks
-            || curr_counts.assertions < base_counts.assertions
-        {
-            let had_current = include_curr && changed.current_content.is_some();
-            shrinking.insert(curr_path, had_current);
+        if let Some(fam) = base_family {
+            let entry = by_family.entry(fam).or_default();
+            entry.total_base.test_blocks += base_counts.test_blocks;
+            entry.total_base.assertions += base_counts.assertions;
+        }
+        if let Some(fam) = curr_family {
+            let entry = by_family.entry(fam).or_default();
+            entry.total_curr.test_blocks += curr_counts.test_blocks;
+            entry.total_curr.assertions += curr_counts.assertions;
+        }
+
+        if let Some(fam) = base_family {
+            if curr_family == Some(fam) {
+                if curr_counts.test_blocks < base_counts.test_blocks
+                    || curr_counts.assertions < base_counts.assertions
+                {
+                    let had_current = changed.current_content.is_some();
+                    by_family
+                        .entry(fam)
+                        .or_default()
+                        .shrinking
+                        .insert(curr_path, had_current);
+                }
+            } else if base_counts.test_blocks > 0 || base_counts.assertions > 0 {
+                by_family
+                    .entry(fam)
+                    .or_default()
+                    .shrinking
+                    .insert(base_path.to_owned(), false);
+            }
         }
     }
 
-    if total_curr.test_blocks >= total_base.test_blocks
-        && total_curr.assertions >= total_base.assertions
-    {
-        return Ok(Vec::new());
-    }
-
-    let any_editable_shrinking = shrinking.values().any(|&had_current| had_current);
-    let waived = if mode == Mode::Agent {
-        false
-    } else if any_editable_shrinking {
-        shrinking
-            .iter()
-            .filter(|(_, had_current)| **had_current)
-            .all(|(path, _)| waiver_in_file.contains(path))
-    } else {
-        !waiver_in_file.is_empty()
-    };
-    if waived {
-        return Ok(Vec::new());
-    }
-
-    let Some((anchor_file, _)) = shrinking.iter().next() else {
-        return Ok(Vec::new());
-    };
-    let delta_tests = total_curr.test_blocks as isize - total_base.test_blocks as isize;
-    let delta_asserts = total_curr.assertions as isize - total_base.assertions as isize;
-    let summary = if shrinking.len() > 1 {
-        let affected: Vec<&str> = shrinking.keys().map(String::as_str).collect();
-        format!(
-            "net test/assertion reduction across diff (tests: {} -> {} ({delta_tests:+}), assertions: {} -> {} ({delta_asserts:+})); shrinking files: {}",
-            total_base.test_blocks,
-            total_curr.test_blocks,
-            total_base.assertions,
-            total_curr.assertions,
-            affected.join(", ")
-        )
-    } else {
-        format!(
-            "net test/assertion reduction across diff (tests: {} -> {} ({delta_tests:+}), assertions: {} -> {} ({delta_asserts:+}))",
-            total_base.test_blocks,
-            total_curr.test_blocks,
-            total_base.assertions,
-            total_curr.assertions
-        )
-    };
-
     let mut out = Vec::new();
-    if let Some(diag) = Diagnostic::from_catalog("RMD-TST-002", anchor_file, 1, 1, summary) {
-        out.push(diag);
+    for (family, delta) in by_family {
+        if delta.total_curr.test_blocks >= delta.total_base.test_blocks
+            && delta.total_curr.assertions >= delta.total_base.assertions
+        {
+            continue;
+        }
+
+        let any_editable_shrinking = delta.shrinking.values().any(|&had_current| had_current);
+        let waived = if mode == Mode::Agent {
+            false
+        } else if any_editable_shrinking {
+            delta
+                .shrinking
+                .iter()
+                .filter(|(_, had_current)| **had_current)
+                .all(|(path, _)| delta.waiver_in_file.contains(path))
+        } else {
+            !delta.waiver_in_file.is_empty()
+        };
+        if waived {
+            continue;
+        }
+
+        let Some((anchor_file, _)) = delta.shrinking.iter().next() else {
+            continue;
+        };
+        let delta_tests =
+            delta.total_curr.test_blocks as isize - delta.total_base.test_blocks as isize;
+        let delta_asserts =
+            delta.total_curr.assertions as isize - delta.total_base.assertions as isize;
+        let label = family.label();
+        let summary = if delta.shrinking.len() > 1 {
+            let affected: Vec<&str> = delta.shrinking.keys().map(String::as_str).collect();
+            format!(
+                "net test/assertion reduction across diff for {label} (tests: {} -> {} ({delta_tests:+}), assertions: {} -> {} ({delta_asserts:+})); shrinking files: {}",
+                delta.total_base.test_blocks,
+                delta.total_curr.test_blocks,
+                delta.total_base.assertions,
+                delta.total_curr.assertions,
+                affected.join(", ")
+            )
+        } else {
+            format!(
+                "net test/assertion reduction across diff for {label} (tests: {} -> {} ({delta_tests:+}), assertions: {} -> {} ({delta_asserts:+}))",
+                delta.total_base.test_blocks,
+                delta.total_curr.test_blocks,
+                delta.total_base.assertions,
+                delta.total_curr.assertions
+            )
+        };
+
+        if let Some(diag) = Diagnostic::from_catalog("RMD-TST-002", anchor_file, 1, 1, summary) {
+            out.push(diag);
+        }
     }
     Ok(out)
 }

@@ -281,4 +281,43 @@ mod tests {
             };
         assert_eq!(reparsed.ratchet.max_file_lines.get("src/a.rs"), Some(&15));
     }
+
+    #[test]
+    fn ratchet_sync_preserves_unobserved_legacy_waivers_and_skipped_tests() {
+        let dir = match tempfile::tempdir() {
+            Ok(d) => d,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        let root = dir.path();
+        let initial_toml = "version = 1\n\n[ratchet.legacy_waivers]\n\"src/old.ts\" = 2\n\n[ratchet.skipped_tests]\n\"crates/app\" = 3\n";
+        if let Err(err) = std::fs::write(root.join("remand.toml"), initial_toml) {
+            panic!("write remand.toml failed: {err}");
+        }
+        if let Err(err) = std::fs::create_dir_all(root.join("src")) {
+            panic!("mkdir src failed: {err}");
+        }
+        if let Err(err) = std::fs::write(root.join("src/ok.rs"), "pub fn ok() {}\n") {
+            panic!("write src/ok.rs failed: {err}");
+        }
+
+        let (status_code, status_out) =
+            match run_ratchet(root, RatchetAction::Status, Some(Mode::Human)) {
+                Ok(res) => res,
+                Err(err) => panic!("status failed: {err}"),
+            };
+        assert_eq!(status_code, 0, "unexpected status output: {status_out}");
+        assert!(!status_out.contains("RMD-RAT-002"));
+
+        let (sync_code, _sync_out) = match run_ratchet(root, RatchetAction::Sync, Some(Mode::Agent))
+        {
+            Ok(res) => res,
+            Err(err) => panic!("sync failed: {err}"),
+        };
+        assert_eq!(sync_code, 0);
+        let after_sync = match std::fs::read_to_string(root.join("remand.toml")) {
+            Ok(s) => s,
+            Err(err) => panic!("read remand.toml failed: {err}"),
+        };
+        assert_eq!(after_sync, initial_toml);
+    }
 }

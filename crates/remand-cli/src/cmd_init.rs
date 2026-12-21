@@ -12,7 +12,7 @@ use crate::runner::CliError;
 #[path = "cmd_init_tests.rs"]
 mod tests;
 
-const PRE_POST_COMMAND: &str = "remand check --changed --fast --mode agent";
+const POST_TOOL_COMMAND: &str = "remand check --changed --fast --mode agent";
 const STOP_COMMAND: &str = "remand check --mode agent --require-evidence";
 const AGENTS_BEGIN_MARKER: &str = "<!-- remand:begin -->";
 const AGENTS_END_MARKER: &str = "<!-- remand:end -->";
@@ -225,15 +225,9 @@ fn merge_claude_settings(repo_root: &Path) -> Result<bool, CliError> {
     let mut changed = false;
     changed |= ensure_claude_hook_event(
         hooks_obj,
-        "PreToolUse",
-        Some("Edit|Write|MultiEdit"),
-        PRE_POST_COMMAND,
-    )?;
-    changed |= ensure_claude_hook_event(
-        hooks_obj,
         "PostToolUse",
         Some("Edit|Write|MultiEdit"),
-        PRE_POST_COMMAND,
+        POST_TOOL_COMMAND,
     )?;
     changed |= ensure_claude_hook_event(hooks_obj, "Stop", None, STOP_COMMAND)?;
 

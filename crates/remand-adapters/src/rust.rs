@@ -111,7 +111,7 @@ impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
                 diagnostics: missing_tool_diagnostic("rust", "cargo", &stack.scope, config)
                     .into_iter()
                     .collect(),
-                remand_lint_active: false,
+                ..AdapterCheckOutput::default()
             };
         }
 
@@ -171,7 +171,7 @@ impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
         diagnostics.extend(self.run_fmt(stack, config, true));
         AdapterCheckOutput {
             diagnostics,
-            remand_lint_active: false,
+            ..AdapterCheckOutput::default()
         }
     }
 

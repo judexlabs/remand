@@ -104,18 +104,20 @@ pub fn evaluate_entropy_and_ratchets(
     let mut metrics = Vec::new();
     let mut diagnostics = Vec::new();
     for &table in ALL_TABLES {
+        // WHY: Skip unobserved tables (such as `legacy_waivers` or `skipped_tests`) so missing
+        // telemetry is never coerced to 0 and falsely flagged as RMD-RAT-002 or deleted on sync.
+        let Some(counts) = observed.get(table) else {
+            continue;
+        };
         let limit = default_limit(config, table);
         let baselines = baseline_map(config, table);
-        let counts = observed.get(table);
 
         let mut keys: BTreeSet<&str> = BTreeSet::new();
-        if let Some(map) = counts {
-            keys.extend(map.keys().map(String::as_str));
-        }
+        keys.extend(counts.keys().map(String::as_str));
         keys.extend(baselines.keys().map(String::as_str));
 
         for key in keys {
-            let current = counts.and_then(|m| m.get(key)).copied().unwrap_or(0);
+            let current = counts.get(key).copied().unwrap_or(0);
             let baseline = baselines.get(key).copied();
             if let Some(diag) = evaluate_metric(table, key, current, baseline, limit) {
                 diagnostics.push(diag);

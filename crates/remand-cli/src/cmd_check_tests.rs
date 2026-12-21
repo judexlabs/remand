@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -91,7 +92,10 @@ fn check_suppresses_overlapping_ts_guards_when_remand_lint_active() {
     let verdict_active =
         match execute_check_with(repo.path(), &opts, |_, _, _| AdapterCheckOutput {
             diagnostics: vec![ts_lint_diag.clone()],
-            remand_lint_active: true,
+            suppressed_ts_rules_by_scope: BTreeMap::from([(
+                ".".to_owned(),
+                HashSet::from(["RMD-TST-004".to_owned()]),
+            )]),
         }) {
             Ok(v) => v,
             Err(err) => panic!("execute_check_with failed: {err}"),
@@ -129,7 +133,7 @@ fn check_suppresses_overlapping_ts_guards_when_remand_lint_active() {
     let verdict_inactive =
         match execute_check_with(repo.path(), &opts, |_, _, _| AdapterCheckOutput {
             diagnostics: Vec::new(),
-            remand_lint_active: false,
+            suppressed_ts_rules_by_scope: BTreeMap::new(),
         }) {
             Ok(v) => v,
             Err(err) => panic!("execute_check_with inactive failed: {err}"),
@@ -215,7 +219,10 @@ fn check_fast_skips_adapters_and_ratchets() {
         adapter_called = true;
         AdapterCheckOutput {
             diagnostics: Vec::new(),
-            remand_lint_active: true,
+            suppressed_ts_rules_by_scope: BTreeMap::from([(
+                ".".to_owned(),
+                HashSet::from(["RMD-TST-004".to_owned()]),
+            )]),
         }
     }) {
         Ok(v) => v,
@@ -273,4 +280,105 @@ fn check_returns_error_on_invalid_remand_toml() {
         Err(err) => err,
     };
     assert_eq!(err.exit_code(), 3);
+}
+
+#[test]
+fn check_scopes_remand_lint_suppression_per_stack_in_monorepo() {
+    let repo = init_repo();
+    write(&repo.path().join("apps/a/package.json"), r#"{"name":"a"}"#);
+    write(
+        &repo.path().join("apps/a/vite.config.ts"),
+        "import strict from '@judexlabs/remand-lint/oxlint/strict' with { type: 'json' };\nexport default { lint: { extends: [strict] } };\n",
+    );
+    write(&repo.path().join("apps/b/package.json"), r#"{"name":"b"}"#);
+    write(
+        &repo.path().join("apps/a/src/a.test.ts"),
+        "export const ok = 1;\n",
+    );
+    write(
+        &repo.path().join("apps/b/src/b.test.ts"),
+        "export const ok = 1;\n",
+    );
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-m", "initial monorepo"]);
+
+    let sleep_test = "test('waits', async () => {\n  await new Promise((r) => setTimeout(r, 10));\n  expect(1).toBe(1);\n});\n";
+    write(&repo.path().join("apps/a/src/a.test.ts"), sleep_test);
+    write(&repo.path().join("apps/b/src/b.test.ts"), sleep_test);
+
+    let opts = CheckOptions {
+        mode: Some(Mode::Agent),
+        ..CheckOptions::default()
+    };
+    let verdict = match execute_check_with(repo.path(), &opts, |_, _, _| AdapterCheckOutput {
+        diagnostics: Vec::new(),
+        suppressed_ts_rules_by_scope: BTreeMap::from([(
+            "apps/a".to_owned(),
+            HashSet::from(["RMD-TST-004".to_owned()]),
+        )]),
+    }) {
+        Ok(v) => v,
+        Err(err) => panic!("execute_check_with failed: {err}"),
+    };
+    assert!(
+        !verdict
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "apps/a/src/a.test.ts"),
+        "apps/a should have RMD-TST-004 suppressed"
+    );
+    assert!(
+        verdict
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "apps/b/src/b.test.ts"),
+        "apps/a suppression must not leak into apps/b"
+    );
+}
+
+#[test]
+fn check_staged_reads_remand_toml_from_git_index_not_working_tree() {
+    let repo = init_repo();
+    write(
+        &repo.path().join("remand.toml"),
+        "version = 1\n\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\nallow_ratchet_shrink_in_agent_mode = false\n",
+    );
+    write(
+        &repo.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\n",
+    );
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-m", "initial"]);
+
+    // Stage a locked Cargo.toml edit while leaving a tampered remand.toml unstaged.
+    write(
+        &repo.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.2.0\"\n",
+    );
+    git(repo.path(), &["add", "Cargo.toml"]);
+    write(
+        &repo.path().join("remand.toml"),
+        "version = 1\n\n[diff]\nlock_configs = []\nallow_ratchet_shrink_in_agent_mode = true\n",
+    );
+
+    let opts = CheckOptions {
+        mode: Some(Mode::Agent),
+        staged: true,
+        fast: true,
+        ..CheckOptions::default()
+    };
+    let verdict =
+        match execute_check_with(repo.path(), &opts, |_, _, _| AdapterCheckOutput::default()) {
+            Ok(v) => v,
+            Err(err) => panic!("execute_check_with staged failed: {err}"),
+        };
+    assert!(
+        verdict
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "RMD-CFG-001" && d.file == "Cargo.toml"),
+        "unstaged remand.toml must not weaken --staged checks, got {:?}",
+        verdict.diagnostics
+    );
+    assert_eq!(verdict.exit_code(), 2);
 }

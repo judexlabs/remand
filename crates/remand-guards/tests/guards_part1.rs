@@ -445,3 +445,35 @@ func TestRun(f func() error) {
     assert_eq!(rule_count(&sup_out, "RMD-INT-002", "src/err.py"), 2);
     assert_eq!(rule_count(&sup_out, "RMD-INT-001", "src/err.go"), 1);
 }
+
+#[test]
+fn waivers_blocks_rust_expect_attributes() {
+    let dir = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let config = RemandConfig::default();
+    let rs_src = "\
+#![expect(clippy::unwrap_used)]
+#[expect(dead_code)]
+pub fn a() {}
+#[cfg_attr(test, expect(unused))]
+pub fn b() {}
+// WAIVER(ticket-20): approved human exception
+#[expect(dead_code)]
+pub fn c() {}
+";
+    let diff = make_diff(dir.path(), vec![added_file("src/exp.rs", rs_src)]);
+
+    let agent_out = match run_guards(dir.path(), &config, &diff, &default_opts(Mode::Agent)) {
+        Ok(out) => out,
+        Err(err) => panic!("run_guards agent failed: {err}"),
+    };
+    assert_eq!(rule_count(&agent_out, "RMD-WVR-001", "src/exp.rs"), 5);
+
+    let human_out = match run_guards(dir.path(), &config, &diff, &default_opts(Mode::Human)) {
+        Ok(out) => out,
+        Err(err) => panic!("run_guards human failed: {err}"),
+    };
+    assert_eq!(rule_count(&human_out, "RMD-WVR-001", "src/exp.rs"), 3);
+}

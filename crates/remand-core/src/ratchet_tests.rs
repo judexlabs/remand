@@ -229,3 +229,66 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
         .unwrap_or_else(|err| panic!("re-eval snapshot: {err}"));
     assert!(after_snap.diagnostics.is_empty());
 }
+
+#[test]
+fn unobserved_ratchet_tables_are_not_flagged_or_deleted_on_sync() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("tempdir: {err}"));
+    write_lines(dir.path(), "src/a.rs", 10);
+
+    let initial_toml = r#"
+version = 1
+
+[ratchet.legacy_waivers]
+"src/legacy.ts" = 2
+
+[ratchet.skipped_tests]
+"crates/app" = 3
+"#;
+    let cfg = parse_config(initial_toml, Path::new(CONFIG_FILE_NAME))
+        .unwrap_or_else(|err| panic!("parse_config: {err}"));
+
+    let report = evaluate_entropy_and_ratchets(dir.path(), &cfg, &BTreeMap::new())
+        .unwrap_or_else(|err| panic!("evaluate: {err}"));
+    assert!(
+        report.diagnostics.is_empty(),
+        "unobserved legacy_waivers/skipped_tests must not emit diagnostics, got {:?}",
+        report.diagnostics
+    );
+    assert!(
+        !report
+            .metrics
+            .iter()
+            .any(|m| m.table == "legacy_waivers" || m.table == "skipped_tests")
+    );
+
+    let (synced_toml, lowered) =
+        sync_ratchet_downward(initial_toml, &report).unwrap_or_else(|err| panic!("sync: {err}"));
+    assert_eq!(lowered, 0);
+    assert_eq!(synced_toml, initial_toml);
+
+    let synced_cfg = parse_config(&synced_toml, Path::new(CONFIG_FILE_NAME))
+        .unwrap_or_else(|err| panic!("reparse synced: {err}"));
+    assert_eq!(
+        synced_cfg.ratchet.legacy_waivers.get("src/legacy.ts"),
+        Some(&2)
+    );
+    assert_eq!(synced_cfg.ratchet.skipped_tests.get("crates/app"), Some(&3));
+
+    let mut observed = BTreeMap::new();
+    observed.insert(
+        "legacy_waivers".to_owned(),
+        BTreeMap::from([("src/legacy.ts".to_owned(), 1)]),
+    );
+    observed.insert(
+        "skipped_tests".to_owned(),
+        BTreeMap::from([("crates/app".to_owned(), 1)]),
+    );
+    let observed_report = evaluate_entropy_and_ratchets(dir.path(), &cfg, &observed)
+        .unwrap_or_else(|err| panic!("evaluate observed: {err}"));
+    let rat_002: Vec<_> = observed_report
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule_id == "RMD-RAT-002")
+        .collect();
+    assert_eq!(rat_002.len(), 2);
+}

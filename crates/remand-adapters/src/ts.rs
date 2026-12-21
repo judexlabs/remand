@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use remand_core::config::RemandConfig;
@@ -6,7 +7,8 @@ use remand_core::diff::compute_tree_hash;
 use remand_core::evidence::ScopeReceipt;
 use tempfile::NamedTempFile;
 
-use crate::detect::{detect_remand_lint_active, detect_vp_project};
+use crate::detect::detect_vp_project;
+use crate::detect_lint::detect_remand_lint_suppressed_rules;
 use crate::process::{
     ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
     missing_tool_diagnostic, run_spec, tool_crash_diagnostic,
@@ -162,14 +164,13 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         config: &RemandConfig,
         changed_files: Option<&[PathBuf]>,
     ) -> AdapterCheckOutput {
-        let remand_lint_active = stack.remand_lint_active || detect_remand_lint_active(&stack.root);
+        let active_rules = if !stack.suppressed_ts_rules.is_empty() {
+            stack.suppressed_ts_rules.clone()
+        } else {
+            detect_remand_lint_suppressed_rules(&stack.root)
+        };
         let targets = match changed_scope_for_stack(stack, changed_files, TS_EXTENSIONS) {
-            ChangedScope::Skip => {
-                return AdapterCheckOutput {
-                    diagnostics: Vec::new(),
-                    remand_lint_active,
-                };
-            }
+            ChangedScope::Skip => return AdapterCheckOutput::default(),
             ChangedScope::Full => Vec::new(),
             ChangedScope::Files(list) => list,
         };
@@ -186,11 +187,12 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
                 diagnostics: missing_tool_diagnostic("ts", expected, &stack.scope, config)
                     .into_iter()
                     .collect(),
-                remand_lint_active,
+                suppressed_ts_rules_by_scope: BTreeMap::new(),
             };
         };
 
         let (tool_label, args) = build_lint_args(runner_kind, &stack.root, &targets);
+        let mut lint_ran_cleanly = false;
         let mut diagnostics = match run_spec(&self.runner, program, args, &stack.root) {
             Ok(out) => {
                 let parsed = match runner_kind {
@@ -200,7 +202,10 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
                     TsRunner::Eslint => parse_eslint_json(&out.stdout, &stack.root, &stack.scope),
                 };
                 match parsed {
-                    Ok(list) if !list.is_empty() || out.status == 0 => list,
+                    Ok(list) if !list.is_empty() || out.status == 0 => {
+                        lint_ran_cleanly = true;
+                        list
+                    }
                     Ok(_) => vec![tool_crash_diagnostic(
                         tool_label,
                         &stack.scope,
@@ -233,9 +238,14 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
             diagnostics.extend(self.run_fmt_command(stack, config, true, &targets));
         }
 
+        let mut suppressed_ts_rules_by_scope = BTreeMap::new();
+        if lint_ran_cleanly && !active_rules.is_empty() {
+            suppressed_ts_rules_by_scope.insert(stack.scope.clone(), active_rules);
+        }
+
         AdapterCheckOutput {
             diagnostics,
-            remand_lint_active,
+            suppressed_ts_rules_by_scope,
         }
     }
 

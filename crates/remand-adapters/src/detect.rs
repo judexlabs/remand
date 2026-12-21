@@ -6,6 +6,7 @@ use ignore::WalkBuilder;
 use remand_core::config::{RemandConfig, Toggle};
 
 use crate::DetectedStack;
+use crate::detect_lint::detect_remand_lint_suppressed_rules;
 use crate::process::path_to_posix;
 
 const SKIPPED_DIRS: &[&str] = &[
@@ -20,7 +21,6 @@ const SKIPPED_DIRS: &[&str] = &[
     "build",
 ];
 
-const JS_CONFIG_PREFIXES: &[&str] = &["vite.config.", "eslint.config.", ".oxlintrc"];
 const TS_SOURCE_EXTS: &[&str] = &[".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"];
 const TS_TEST_SUFFIXES: &[&str] = &[
     ".test.ts",
@@ -128,34 +128,7 @@ pub fn detect_stacks(repo_root: &Path, config: &RemandConfig) -> Vec<DetectedSta
 }
 
 pub fn detect_remand_lint_active(root: &Path) -> bool {
-    if package_json_mentions(root, "remand-lint") {
-        return true;
-    }
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        if !ft.is_file() {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let matches_cfg = JS_CONFIG_PREFIXES
-            .iter()
-            .any(|prefix| name_str.starts_with(prefix));
-        if matches_cfg
-            && let Ok(content) = std::fs::read_to_string(entry.path())
-            && content.contains("remand-lint")
-        {
-            return true;
-        }
-    }
-    false
+    !detect_remand_lint_suppressed_rules(root).is_empty()
 }
 
 pub fn detect_vp_project(root: &Path) -> bool {
@@ -199,13 +172,17 @@ fn build_stack(repo_root: &Path, root: &Path, lang: &str, ignore_set: &GlobSet) 
         Err(_) => ".".to_owned(),
     };
     let has_tests = detect_has_tests(root, lang, ignore_set);
-    let remand_lint_active = lang == "ts" && detect_remand_lint_active(root);
+    let suppressed_ts_rules = if lang == "ts" {
+        detect_remand_lint_suppressed_rules(root)
+    } else {
+        std::collections::HashSet::new()
+    };
     DetectedStack {
         language: lang.to_owned(),
         root: root.to_path_buf(),
         scope,
         has_tests,
-        remand_lint_active,
+        suppressed_ts_rules,
     }
 }
 

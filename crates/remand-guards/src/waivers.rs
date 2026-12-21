@@ -306,11 +306,17 @@ fn detect_rust_allow_attr(node: Node<'_>, source: &str) -> Option<&'static str> 
     if head_text == "allow" {
         return Some("#[allow(...)]");
     }
+    if head_text == "expect" {
+        return Some("#[expect(...)]");
+    }
     if head_text == "cfg_attr" {
         let text = node_text(attr, source);
         let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
         if compact.contains(",allow(") {
             return Some("#[cfg_attr(..., allow(...))]");
+        }
+        if compact.contains(",expect(") {
+            return Some("#[cfg_attr(..., expect(...))]");
         }
     }
     None

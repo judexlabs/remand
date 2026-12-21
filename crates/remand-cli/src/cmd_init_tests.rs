@@ -87,8 +87,8 @@ fn init_generates_remand_toml_gitignore_and_merges_claude_hooks_idempotently() {
     let stop = settings["hooks"]["Stop"].as_array();
     assert_eq!(
         pre.map(Vec::len),
-        Some(2),
-        "existing PreToolUse hook preserved + 1 remand hook"
+        Some(1),
+        "existing PreToolUse hook preserved without adding remand PreToolUse hook"
     );
     assert_eq!(post.map(Vec::len), Some(1));
     assert_eq!(stop.map(Vec::len), Some(1));

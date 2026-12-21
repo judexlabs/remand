@@ -54,13 +54,15 @@ fn ts_adapter_parses_oxlint_json_and_maps_remand_lint_rules_to_catalog_ids() {
     write_file(
         root,
         "vite.config.ts",
-        "import remandLint from '@judexlabs/remand-lint';\nexport default { lint: { plugins: [remandLint] } };\n",
+        "import remandLintStrict from '@judexlabs/remand-lint/oxlint/strict' with { type: 'json' };\nexport default { lint: { extends: [remandLintStrict] } };\n",
     );
     write_file(root, "tsconfig.json", "{}");
 
     let stacks = detect_stacks(root, &RemandConfig::default());
     assert_eq!(stacks.len(), 1);
-    assert!(stacks[0].remand_lint_active);
+    assert!(stacks[0].suppressed_ts_rules.contains("RMD-TST-004"));
+    assert!(stacks[0].suppressed_ts_rules.contains("RMD-INT-002"));
+    assert!(stacks[0].suppressed_ts_rules.contains("RMD-CMT-001"));
 
     let oxlint_json = r#"{
         "diagnostics": [
@@ -138,7 +140,8 @@ fn ts_adapter_parses_oxlint_json_and_maps_remand_lint_rules_to_catalog_ids() {
     );
     let adapter = TsAdapter::with_runner(runner);
     let out = adapter.check(&stacks[0], &RemandConfig::default(), None);
-    assert!(out.remand_lint_active);
+    let scoped = out.suppressed_ts_rules_by_scope.get(".");
+    assert!(scoped.is_some_and(|s| s.contains("RMD-TST-004") && s.contains("RMD-CMT-001")));
     assert_eq!(out.diagnostics.len(), 2);
 
     let calls = adapter.runner().recorded_calls();
@@ -231,7 +234,7 @@ fn python_adapter_parses_ruff_json_and_pytest_junit_xml() {
         root: root.to_path_buf(),
         scope: ".".to_owned(),
         has_tests: true,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["ruff"],
@@ -326,7 +329,7 @@ fn missing_required_tool_emits_rmd_env_001_escalate_to_human() {
         root: PathBuf::from("/repo"),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(&["go"], vec![]);
     let adapter = GoAdapter::with_runner(runner);
@@ -348,7 +351,7 @@ fn non_json_tool_crash_emits_blocking_diagnostic_never_silently_passes() {
         root: PathBuf::from("/repo"),
         scope: ".".to_owned(),
         has_tests: false,
-        remand_lint_active: false,
+        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["cargo"],

@@ -205,17 +205,15 @@ impl<R: CommandRunner> LanguageAdapter for GoAdapter<R> {
                 diagnostics: missing_tool_diagnostic("go", "golangci-lint", &stack.scope, config)
                     .into_iter()
                     .collect(),
-                remand_lint_active: false,
+                ..AdapterCheckOutput::default()
             };
         };
 
-        if self.runner.exists(Path::new("gofmt"), &stack.root) {
-            diagnostics.extend(self.run_gofmt(stack, config, true, &targets));
-        }
+        diagnostics.extend(self.run_gofmt(stack, config, true, &targets));
 
         AdapterCheckOutput {
             diagnostics,
-            remand_lint_active: false,
+            ..AdapterCheckOutput::default()
         }
     }
 

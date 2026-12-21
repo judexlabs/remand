@@ -1,11 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use remand_adapters::{AdapterCheckOutput, DetectedStack, detect_stacks, run_adapters_check};
 use remand_core::catalog::RuleCatalog;
 use remand_core::config::{Mode, OutputFormat, RemandConfig, load_config};
-use remand_core::diagnostic::Verdict;
+use remand_core::diagnostic::{Diagnostic, Verdict};
 use remand_core::diff::{
     DiffOptions, DiffSnapshot, FileChangeKind, collect_diff, compute_tree_hash,
 };
@@ -16,7 +16,9 @@ use remand_core::render::render_verdict;
 use remand_guards::{GuardRunOptions, run_guards};
 use serde::Serialize;
 
-use crate::runner::{CliError, base_governance_config, normalize_posix, resolve_mode};
+use crate::runner::{
+    CliError, base_governance_config, load_staged_config, normalize_posix, resolve_mode,
+};
 
 #[cfg(test)]
 #[path = "cmd_check_tests.rs"]
@@ -64,7 +66,11 @@ where
     F: FnOnce(&[DetectedStack], &RemandConfig, Option<&[PathBuf]>) -> AdapterCheckOutput,
 {
     let started = Instant::now();
-    let mut config = load_config(repo_root)?;
+    let mut config = if opts.staged {
+        load_staged_config(repo_root)?
+    } else {
+        load_config(repo_root)?
+    };
     if opts.require_evidence {
         config.evidence.require_receipt = true;
     }
@@ -125,21 +131,15 @@ where
         None
     };
 
-    // WHY: Run adapters before guards in non-fast mode so suppress_ts_rules reflects live remand_lint_active.
-    let (adapter_diags, suppress_ts_rules) = if opts.fast {
-        (Vec::new(), HashSet::new())
+    // WHY: Run adapters before guards in non-fast mode so per-stack suppression reflects live lint runs.
+    let (adapter_diags, suppressed_by_scope) = if opts.fast {
+        (Vec::new(), BTreeMap::new())
     } else {
         let adapter_out = run_adapters(&stacks, &config, adapter_scope);
-        let suppressed = if adapter_out.remand_lint_active {
-            RuleCatalog::builtin()
-                .superseded_by_active_lint()
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        } else {
-            HashSet::new()
-        };
-        (adapter_out.diagnostics, suppressed)
+        (
+            adapter_out.diagnostics,
+            adapter_out.suppressed_ts_rules_by_scope,
+        )
     };
     diagnostics.extend(adapter_diags);
 
@@ -149,11 +149,15 @@ where
         &diff,
         &GuardRunOptions {
             mode,
-            suppress_ts_rules,
+            suppress_ts_rules: HashSet::new(),
             fast_diff_only: opts.fast,
         },
     )?;
-    diagnostics.extend(guard_out.diagnostics);
+    diagnostics.extend(filter_suppressed_ts_guard_diagnostics(
+        guard_out.diagnostics,
+        &stacks,
+        &suppressed_by_scope,
+    ));
 
     // WHY: Skipping ratchets under --fast avoids false RMD-RAT-002 drops for unscanned files.
     let ratchet_summary = if opts.fast {
@@ -184,6 +188,8 @@ pub fn run_check(repo_root: &Path, opts: &CheckOptions) -> Result<i32, CliError>
         None
     } else if let Some(n) = opts.max_issues {
         Some(n)
+    } else if opts.staged {
+        Some(load_staged_config(repo_root)?.gate.max_issues)
     } else {
         Some(load_config(repo_root)?.gate.max_issues)
     };
@@ -307,6 +313,57 @@ fn stack_matches_file(norm_path: &str, stack: &DetectedStack) -> bool {
         }
         _ => false,
     }
+}
+
+fn filter_suppressed_ts_guard_diagnostics(
+    guard_diags: Vec<Diagnostic>,
+    stacks: &[DetectedStack],
+    suppressed_by_scope: &BTreeMap<String, HashSet<String>>,
+) -> Vec<Diagnostic> {
+    if suppressed_by_scope.is_empty() {
+        return guard_diags;
+    }
+    let catalog_superseded = RuleCatalog::builtin().superseded_by_active_lint();
+    guard_diags
+        .into_iter()
+        .filter(|diag| {
+            if diag.rule_id == "RMD-WVR-001"
+                || !catalog_superseded.contains(diag.rule_id.as_str())
+                || !is_js_ts_path(&diag.file)
+            {
+                return true;
+            }
+            let norm_file = normalize_posix(&diag.file);
+            let Some(scope) = matching_ts_stack_scope(&norm_file, stacks) else {
+                return true;
+            };
+            let Some(rules) = suppressed_by_scope.get(scope) else {
+                return true;
+            };
+            !rules.contains(&diag.rule_id)
+        })
+        .collect()
+}
+
+fn matching_ts_stack_scope<'a>(norm_file: &str, stacks: &'a [DetectedStack]) -> Option<&'a str> {
+    stacks
+        .iter()
+        .filter(|s| {
+            s.language == "ts"
+                && (s.scope == "."
+                    || norm_file == s.scope
+                    || norm_file.starts_with(&format!("{}/", s.scope)))
+        })
+        .max_by_key(|s| if s.scope == "." { 0 } else { s.scope.len() })
+        .map(|s| s.scope.as_str())
+}
+
+fn is_js_ts_path(path: &str) -> bool {
+    let file_name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    has_any_ext(
+        &file_name,
+        &[".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
+    )
 }
 
 fn has_any_ext(name: &str, exts: &[&str]) -> bool {

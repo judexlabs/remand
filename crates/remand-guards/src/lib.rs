@@ -154,12 +154,14 @@ pub fn run_guards(
             opts.mode,
         )?);
 
-    if !rust_unwrap.is_empty() {
+    // WHY: Always emit `rust_unwrap` and `ts_any` on full workspace scans so removing the last
+    // occurrence in a repo still yields an observed 0 and triggers RMD-RAT-002 cleanup.
+    if !opts.fast_diff_only || !rust_unwrap.is_empty() {
         output
             .ratchet_counts
             .insert("rust_unwrap".to_owned(), rust_unwrap);
     }
-    if !ts_any.is_empty() {
+    if !opts.fast_diff_only || !ts_any.is_empty() {
         output.ratchet_counts.insert("ts_any".to_owned(), ts_any);
     }
 

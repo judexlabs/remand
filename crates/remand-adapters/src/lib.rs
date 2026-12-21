@@ -1,6 +1,7 @@
 //! Native toolchain adapters for TypeScript/JavaScript, Rust, Python, and Go.
 
 mod detect;
+mod detect_lint;
 mod go;
 mod process;
 mod python;
@@ -8,6 +9,7 @@ mod rust;
 mod ts;
 mod ts_parse;
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use remand_core::config::RemandConfig;
@@ -15,6 +17,7 @@ use remand_core::diagnostic::Diagnostic;
 use remand_core::evidence::ScopeReceipt;
 
 pub use detect::{detect_remand_lint_active, detect_stacks, detect_vp_project};
+pub use detect_lint::detect_remand_lint_suppressed_rules;
 pub use go::{GoAdapter, parse_go_test_json, parse_golangci_lint_json};
 pub use process::{
     CommandOutput, CommandRunner, CommandSpec, ProcessError, SystemCommandRunner,
@@ -30,13 +33,13 @@ pub struct DetectedStack {
     pub root: PathBuf,
     pub scope: String,
     pub has_tests: bool,
-    pub remand_lint_active: bool,
+    pub suppressed_ts_rules: HashSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdapterCheckOutput {
     pub diagnostics: Vec<Diagnostic>,
-    pub remand_lint_active: bool,
+    pub suppressed_ts_rules_by_scope: BTreeMap<String, HashSet<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -120,14 +123,22 @@ pub fn run_adapters_check(
                         "adapter worker thread panicked",
                         "internal adapter panic",
                     )],
-                    remand_lint_active: false,
+                    suppressed_ts_rules_by_scope: BTreeMap::new(),
                 },
             })
             .collect()
     });
 
     for out in results {
-        combined.remand_lint_active |= out.remand_lint_active;
+        for (scope, rules) in out.suppressed_ts_rules_by_scope {
+            if !rules.is_empty() {
+                combined
+                    .suppressed_ts_rules_by_scope
+                    .entry(scope)
+                    .or_default()
+                    .extend(rules);
+            }
+        }
         combined.diagnostics.extend(out.diagnostics);
     }
     sort_diagnostics(&mut combined.diagnostics);
