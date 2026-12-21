@@ -246,7 +246,17 @@ fn is_inside_go_branch_in_test(node: Node<'_>, kind: GoAssertKind, source: &str)
     let mut cur = node.parent();
     while let Some(current) = cur {
         match current.kind() {
-            "if_statement" => if_depth += 1,
+            "if_statement" => {
+                let is_else_if = current.parent().is_some_and(|parent| {
+                    parent.kind() == "if_statement"
+                        && parent
+                            .child_by_field_name("alternative")
+                            .is_some_and(|alt| alt.id() == current.id())
+                });
+                if !is_else_if {
+                    if_depth += 1;
+                }
+            }
             "expression_switch_statement" | "type_switch_statement" | "select_statement" => {
                 saw_switch = true;
             }

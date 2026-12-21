@@ -285,6 +285,12 @@ mod tests {
     fn cfg_timeout() {
         assert_eq!(actual(), 2);
     }
+
+    #[test]
+    fn lifetime_tautology() {
+        assert!(is_valid::<Foo<'a>>(x) || true);
+        assert_eq!(parse::<T<'a>>(x), parse::<T<'a>>(x));
+    }
 }
 ";
     let go_src = "\
@@ -299,6 +305,16 @@ func TestNested(t *testing.T) {
         }
     }
 }
+
+func TestElseIf(t *testing.T) {
+    if cond1 {
+        t.Errorf(\"first\")
+    } else if got != want {
+        t.Errorf(\"second\")
+    } else if other != expected {
+        t.Errorf(\"third\")
+    }
+}
 ";
     let diff = make_diff(
         dir.path(),
@@ -310,5 +326,87 @@ func TestNested(t *testing.T) {
     let out = run(dir.path(), &diff, &default_opts(Mode::Human));
     assert_eq!(rule_count(&out, "RMD-TST-001", "src/edge.rs"), 1);
     assert_eq!(rule_count(&out, "RMD-TST-005", "src/edge.rs"), 1);
+    assert_eq!(rule_count(&out, "RMD-TST-003", "src/edge.rs"), 1);
     assert_eq!(rule_count(&out, "RMD-INT-003", "pkg/edge_test.go"), 1);
+}
+
+#[test]
+fn unrelated_test_waiver_does_not_bleed_across_files_for_rmd_tst_002() {
+    let dir = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+
+    let base_security = "\
+test('enforces auth', () => {
+  expect(checkAuth(null)).toBe(false);
+  expect(checkAuth('bad')).toBe(false);
+  expect(checkAuth('')).toBe(false);
+});
+";
+    let eroded_security = "\
+test('enforces auth', () => {
+  expect(checkAuth(null)).toBe(false);
+});
+";
+    let unrelated = "\
+// WAIVER(ticket-123): ok
+test('unrelated helper', () => {
+  expect(helper()).toBe(1);
+});
+";
+    let diff = make_diff(
+        dir.path(),
+        vec![
+            ChangedFile {
+                path: "tests/security.test.ts".to_owned(),
+                kind: FileChangeKind::Modified,
+                added_lines: BTreeSet::new(),
+                removed_lines: [3, 4].into_iter().collect(),
+                base_content: Some(base_security.to_owned()),
+                current_content: Some(eroded_security.to_owned()),
+            },
+            added_file("tests/unrelated.test.ts", unrelated),
+        ],
+    );
+    for mode in [Mode::Human, Mode::Ci, Mode::Agent] {
+        let out = run(dir.path(), &diff, &default_opts(mode));
+        assert_eq!(
+            rule_count(&out, "RMD-TST-002", "tests/security.test.ts"),
+            1,
+            "mode={mode}"
+        );
+    }
+
+    let deleted_with_waiver = make_diff(
+        dir.path(),
+        vec![
+            ChangedFile {
+                path: "tests/security.test.ts".to_owned(),
+                kind: FileChangeKind::Deleted,
+                added_lines: BTreeSet::new(),
+                removed_lines: (1..=5).collect(),
+                base_content: Some(base_security.to_owned()),
+                current_content: None,
+            },
+            added_file(
+                "tests/replacement.test.ts",
+                "\
+// WAIVER(ticket-124): replaced legacy suite
+test('replacement', () => {
+  expect(replacement()).toBe(true);
+});
+",
+            ),
+        ],
+    );
+    let ci_deleted = run(dir.path(), &deleted_with_waiver, &default_opts(Mode::Ci));
+    assert_eq!(
+        ci_deleted
+            .diagnostics
+            .iter()
+            .filter(|d| d.rule_id == "RMD-TST-002")
+            .count(),
+        0
+    );
 }

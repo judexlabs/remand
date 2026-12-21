@@ -78,30 +78,26 @@ pub(super) fn strip_outer_parens(raw: &str) -> &str {
 pub(super) fn split_top_level(input: &str, delim: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
-    let mut in_str: Option<char> = None;
-    let mut escape = false;
     let mut start = 0usize;
-    for (idx, ch) in input.char_indices() {
-        if let Some(quote) = in_str {
-            if escape {
-                escape = false;
-            } else if ch == '\\' {
-                escape = true;
-            } else if ch == quote {
-                in_str = None;
-            }
+    let mut i = 0usize;
+    while i < input.len() {
+        if let Some(next) = advance_literal(input, i) {
+            i = next;
             continue;
         }
+        let Some(ch) = input[i..].chars().next() else {
+            break;
+        };
         match ch {
-            '"' | '\'' => in_str = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             c if c == delim && depth == 0 => {
-                parts.push(input[start..idx].trim());
-                start = idx + c.len_utf8();
+                parts.push(input[start..i].trim());
+                start = i + c.len_utf8();
             }
             _ => {}
         }
+        i += ch.len_utf8();
     }
     let tail = input[start..].trim();
     if !tail.is_empty() {
@@ -113,26 +109,17 @@ pub(super) fn split_top_level(input: &str, delim: char) -> Vec<&str> {
 fn split_top_level_str<'a>(input: &'a str, delim: &str) -> Vec<&'a str> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
-    let mut in_str: Option<char> = None;
-    let mut escape = false;
     let mut start = 0usize;
-    let bytes = input.as_bytes();
     let mut i = 0usize;
-    while i < bytes.len() {
-        let ch = input[i..].chars().next().unwrap_or('\0');
-        if let Some(quote) = in_str {
-            if escape {
-                escape = false;
-            } else if ch == '\\' {
-                escape = true;
-            } else if ch == quote {
-                in_str = None;
-            }
-            i += ch.len_utf8();
+    while i < input.len() {
+        if let Some(next) = advance_literal(input, i) {
+            i = next;
             continue;
         }
+        let Some(ch) = input[i..].chars().next() else {
+            break;
+        };
         match ch {
-            '"' | '\'' => in_str = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             _ if depth == 0 && input[i..].starts_with(delim) => {
@@ -151,25 +138,15 @@ fn split_top_level_str<'a>(input: &'a str, delim: &str) -> Vec<&'a str> {
 
 fn split_single_eq(input: &str) -> Option<(&str, &str)> {
     let mut depth = 0usize;
-    let mut in_str: Option<char> = None;
-    let mut escape = false;
     let bytes = input.as_bytes();
     let mut i = 0usize;
-    while i < bytes.len() {
-        let ch = input[i..].chars().next()?;
-        if let Some(quote) = in_str {
-            if escape {
-                escape = false;
-            } else if ch == '\\' {
-                escape = true;
-            } else if ch == quote {
-                in_str = None;
-            }
-            i += ch.len_utf8();
+    while i < input.len() {
+        if let Some(next) = advance_literal(input, i) {
+            i = next;
             continue;
         }
+        let ch = input[i..].chars().next()?;
         match ch {
-            '"' | '\'' => in_str = Some(ch),
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             '=' if depth == 0 && input[i..].starts_with("==") => {
@@ -184,4 +161,105 @@ fn split_single_eq(input: &str) -> Option<(&str, &str)> {
         i += ch.len_utf8();
     }
     None
+}
+
+fn advance_literal(input: &str, start: usize) -> Option<usize> {
+    let rest = input.get(start..)?;
+    if let Some(after_quote) = rest.strip_prefix('"') {
+        let mut escape = false;
+        for (rel, ch) in after_quote.char_indices() {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                return Some(start + 1 + rel + 1);
+            }
+        }
+        return Some(input.len());
+    }
+    if rest.starts_with('\'') {
+        return rust_char_literal_end(input, start);
+    }
+    None
+}
+
+fn rust_char_literal_end(input: &str, start: usize) -> Option<usize> {
+    let rest = input.get(start + 1..)?;
+    let mut offset = start + 1;
+    if let Some(after_slash) = rest.strip_prefix('\\') {
+        offset += 1;
+        let mut chars = after_slash.chars();
+        let esc = chars.next()?;
+        offset += esc.len_utf8();
+        match esc {
+            'n' | 'r' | 't' | '\\' | '\'' | '"' | '0' => {}
+            'x' => {
+                for _ in 0..2 {
+                    let h = chars.next()?;
+                    if !h.is_ascii_hexdigit() {
+                        return None;
+                    }
+                    offset += h.len_utf8();
+                }
+            }
+            'u' => {
+                if chars.next()? != '{' {
+                    return None;
+                }
+                offset += 1;
+                let mut digits = 0usize;
+                loop {
+                    let c = chars.next()?;
+                    offset += c.len_utf8();
+                    if c == '}' {
+                        break;
+                    }
+                    if c == '_' {
+                        continue;
+                    }
+                    if !c.is_ascii_hexdigit() {
+                        return None;
+                    }
+                    digits += 1;
+                    if digits > 6 {
+                        return None;
+                    }
+                }
+                if digits == 0 {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        return (chars.next() == Some('\'')).then_some(offset + 1);
+    }
+    let mut chars = rest.chars();
+    let ch = chars.next()?;
+    if ch == '\'' {
+        return None;
+    }
+    offset += ch.len_utf8();
+    (chars.next() == Some('\'')).then_some(offset + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lifetimes_do_not_corrupt_macro_splitting_or_tautology_detection() {
+        assert_eq!(
+            split_top_level("parse::<T<'a>>(x), parse::<T<'a>>(x)", ','),
+            vec!["parse::<T<'a>>(x)", "parse::<T<'a>>(x)"]
+        );
+        assert_eq!(
+            split_top_level("',', '\\'', \"a,b\", '\\u{0041}'", ','),
+            vec!["','", "'\\''", "\"a,b\"", "'\\u{0041}'"]
+        );
+        assert!(is_rust_tautology_expr("is_valid::<Foo<'a>>(x) || true"));
+        assert!(is_rust_tautology_expr(
+            "is_valid::<Foo<'static>>(x) || true"
+        ));
+    }
 }

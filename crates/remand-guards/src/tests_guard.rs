@@ -69,8 +69,8 @@ pub(crate) fn check_assertion_erosion(
 ) -> Result<Vec<Diagnostic>, GuardError> {
     let mut total_base = TestCounts::default();
     let mut total_curr = TestCounts::default();
-    let mut shrinking: BTreeMap<String, (TestCounts, TestCounts)> = BTreeMap::new();
-    let mut has_valid_waiver = false;
+    let mut shrinking: BTreeMap<String, bool> = BTreeMap::new();
+    let mut waiver_in_file: BTreeSet<String> = BTreeSet::new();
 
     for changed in &diff.files {
         let curr_path = normalize_rel_path(&changed.path);
@@ -116,11 +116,10 @@ pub(crate) fn check_assertion_erosion(
             let is_test = GuardLang::is_test_path(&curr_path, lang);
             curr_counts = count_file_tests(tree.root_node(), content, lang, is_test);
             if mode != Mode::Agent
-                && !has_valid_waiver
                 && (is_test || base_counts.test_blocks > 0 || base_counts.assertions > 0)
                 && has_added_test_waiver(tree.root_node(), content, lang, &changed.added_lines)
             {
-                has_valid_waiver = true;
+                waiver_in_file.insert(curr_path.clone());
             }
         }
 
@@ -132,7 +131,8 @@ pub(crate) fn check_assertion_erosion(
         if curr_counts.test_blocks < base_counts.test_blocks
             || curr_counts.assertions < base_counts.assertions
         {
-            shrinking.insert(curr_path, (base_counts, curr_counts));
+            let had_current = include_curr && changed.current_content.is_some();
+            shrinking.insert(curr_path, had_current);
         }
     }
 
@@ -142,7 +142,18 @@ pub(crate) fn check_assertion_erosion(
         return Ok(Vec::new());
     }
 
-    if mode != Mode::Agent && has_valid_waiver {
+    let any_editable_shrinking = shrinking.values().any(|&had_current| had_current);
+    let waived = if mode == Mode::Agent {
+        false
+    } else if any_editable_shrinking {
+        shrinking
+            .iter()
+            .filter(|(_, had_current)| **had_current)
+            .all(|(path, _)| waiver_in_file.contains(path))
+    } else {
+        !waiver_in_file.is_empty()
+    };
+    if waived {
         return Ok(Vec::new());
     }
 
