@@ -83,13 +83,26 @@ pub fn base_governance_config(
         return working_config.clone();
     }
 
-    let config_entry = diff.files.iter().find(|file| {
-        normalize_posix(&file.path) == CONFIG_FILE_NAME
-            || matches!(
+    let config_entry = diff
+        .files
+        .iter()
+        .find(|file| {
+            matches!(
                 &file.kind,
                 FileChangeKind::Renamed { from } if normalize_posix(from) == CONFIG_FILE_NAME
             )
-    });
+        })
+        .or_else(|| {
+            diff.files.iter().find(|file| {
+                normalize_posix(&file.path) == CONFIG_FILE_NAME
+                    && !matches!(file.kind, FileChangeKind::Added | FileChangeKind::Untracked)
+            })
+        })
+        .or_else(|| {
+            diff.files
+                .iter()
+                .find(|file| normalize_posix(&file.path) == CONFIG_FILE_NAME)
+        });
 
     let Some(entry) = config_entry else {
         return working_config.clone();
@@ -187,5 +200,37 @@ mod tests {
             eff_add.diff.lock_configs,
             RemandConfig::default().diff.lock_configs
         );
+
+        let rename_and_add = DiffSnapshot {
+            repo_root: PathBuf::from("."),
+            base_ref: Some("HEAD".to_owned()),
+            has_head: true,
+            files: vec![
+                ChangedFile {
+                    path: "remand.toml".to_owned(),
+                    kind: FileChangeKind::Added,
+                    added_lines: BTreeSet::new(),
+                    removed_lines: BTreeSet::new(),
+                    base_content: None,
+                    current_content: Some("version = 1\n[diff]\nlock_configs = []\n".to_owned()),
+                },
+                ChangedFile {
+                    path: "z_remand.bak".to_owned(),
+                    kind: FileChangeKind::Renamed {
+                        from: "remand.toml".to_owned(),
+                    },
+                    added_lines: BTreeSet::new(),
+                    removed_lines: BTreeSet::new(),
+                    base_content: Some(strict_base.to_owned()),
+                    current_content: Some(strict_base.to_owned()),
+                },
+            ],
+        };
+        let eff_rename_and_add = base_governance_config(&weakened, Mode::Agent, &rename_and_add);
+        assert_eq!(
+            eff_rename_and_add.diff.lock_configs,
+            vec!["remand.toml", "custom.toml"]
+        );
+        assert!(!eff_rename_and_add.diff.allow_ratchet_shrink_in_agent_mode);
     }
 }
