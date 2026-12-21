@@ -25,13 +25,22 @@ function isWallClockCall(node: unknown): boolean {
   }
   const chain = getMemberChain(target["callee"]);
   if (chain !== null) {
-    if (chain.length === 2 && (chain[0] === "Date" || chain[0] === "performance") && chain[1] === "now") {
+    if (
+      chain.length === 2 &&
+      (chain[0] === "Date" || chain[0] === "performance") &&
+      chain[1] === "now"
+    ) {
       return true;
     }
     if (chain.length === 2 && chain[0] === "process" && chain[1] === "hrtime") {
       return true;
     }
-    if (chain.length === 3 && chain[0] === "process" && chain[1] === "hrtime" && chain[2] === "bigint") {
+    if (
+      chain.length === 3 &&
+      chain[0] === "process" &&
+      chain[1] === "hrtime" &&
+      chain[2] === "bigint"
+    ) {
       return true;
     }
   }
@@ -60,7 +69,11 @@ function isTimestampExpr(node: unknown, timestampVars: ReadonlySet<string>): boo
   if (isWallClockCall(target)) {
     return true;
   }
-  return target.type === "Identifier" && typeof target["name"] === "string" && timestampVars.has(target["name"]);
+  return (
+    target.type === "Identifier" &&
+    typeof target["name"] === "string" &&
+    timestampVars.has(target["name"])
+  );
 }
 
 function isElapsedExpr(
@@ -72,11 +85,18 @@ function isElapsedExpr(
   if (!target) {
     return false;
   }
-  if (target.type === "Identifier" && typeof target["name"] === "string" && elapsedVars.has(target["name"])) {
+  if (
+    target.type === "Identifier" &&
+    typeof target["name"] === "string" &&
+    elapsedVars.has(target["name"])
+  ) {
     return true;
   }
   if (target.type === "BinaryExpression" && target["operator"] === "-") {
-    return isTimestampExpr(target["left"], timestampVars) || isTimestampExpr(target["right"], timestampVars);
+    return (
+      isTimestampExpr(target["left"], timestampVars) ||
+      isTimestampExpr(target["right"], timestampVars)
+    );
   }
   return false;
 }

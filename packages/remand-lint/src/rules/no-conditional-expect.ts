@@ -42,7 +42,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow expect() assertions inside conditional branches, catch blocks, or after early returns.",
+      description:
+        "Disallow expect() assertions inside conditional branches, catch blocks, or after early returns.",
     },
     schema: [],
   },
@@ -98,7 +99,8 @@ const rule: RuleModule = {
         if (
           scope &&
           scope.isTestBody &&
-          (containsReturnInCurrentFn(node["consequent"]) || containsReturnInCurrentFn(node["alternate"]))
+          (containsReturnInCurrentFn(node["consequent"]) ||
+            containsReturnInCurrentFn(node["alternate"]))
         ) {
           scope.hasGuardedReturn = true;
         }
@@ -151,12 +153,18 @@ const rule: RuleModule = {
         if (branchDepth > 0) {
           context.report({
             node,
-            message: formatRuleMessage("no-conditional-expect", "Assertion executes conditionally inside a branch or catch block."),
+            message: formatRuleMessage(
+              "no-conditional-expect",
+              "Assertion executes conditionally inside a branch or catch block.",
+            ),
           });
         } else if (scope?.isTestBody && scope.hasGuardedReturn) {
           context.report({
             node,
-            message: formatRuleMessage("no-conditional-expect", "Assertion follows a guarded early return and may be skipped."),
+            message: formatRuleMessage(
+              "no-conditional-expect",
+              "Assertion follows a guarded early return and may be skipped.",
+            ),
           });
         }
       },

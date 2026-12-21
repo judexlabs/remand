@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "remand": {
+      "command": "remand",
+      "args": ["mcp"]
+    }
+  }
+}

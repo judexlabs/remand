@@ -35,15 +35,9 @@ export const STRICT_RULE_NAMES = [
   "contract-comments",
 ] as const;
 
-export const LAYOUT_RULE_NAMES = [
-  "max-exports-per-module",
-  "package-exports",
-] as const;
+export const LAYOUT_RULE_NAMES = ["max-exports-per-module", "package-exports"] as const;
 
-export const ALL_RULE_NAMES = [
-  ...STRICT_RULE_NAMES,
-  ...LAYOUT_RULE_NAMES,
-] as const;
+export const ALL_RULE_NAMES = [...STRICT_RULE_NAMES, ...LAYOUT_RULE_NAMES] as const;
 
 export interface RemandLintPlugin {
   meta: {

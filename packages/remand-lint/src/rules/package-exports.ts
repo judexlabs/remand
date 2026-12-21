@@ -1,7 +1,13 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { formatRuleMessage } from "../catalog.js";
-import { getRuleFilename, type RuleContext, type RuleModule, type RuleNode, type RuleVisitor } from "../lib/rule-utils.js";
+import {
+  getRuleFilename,
+  type RuleContext,
+  type RuleModule,
+  type RuleNode,
+  type RuleVisitor,
+} from "../lib/rule-utils.js";
 
 interface OffendingExport {
   subpath: string;
@@ -16,6 +22,11 @@ interface CachedPackageCheck {
 
 const parsedPackageCache = new Map<string, CachedPackageCheck>();
 
+function isMissingFsEntry(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 function findNearestPackageJson(filename: string): string | null {
   if (filename.length === 0 || filename.startsWith("<")) {
     return null;
@@ -28,8 +39,10 @@ function findNearestPackageJson(filename: string): string | null {
       if (stat.isFile()) {
         return candidate;
       }
-    } catch {
-      // WHY: Missing or unreadable package.json in a child directory means keep searching parents.
+    } catch (error: unknown) {
+      if (!isMissingFsEntry(error)) {
+        throw error;
+      }
     }
     const parent = dirname(dir);
     if (parent === dir) {
@@ -47,7 +60,9 @@ function isRawSourceTarget(target: string): boolean {
   if (/(?:^|\/)\*(?:\/|$)/.test(normalized)) {
     return true;
   }
-  return /\.(?:[cm]?ts|tsx)(?:$|[?#])/.test(normalized) && !/\.d\.[cm]?ts(?:$|[?#])/.test(normalized);
+  return (
+    /\.(?:[cm]?ts|tsx)(?:$|[?#])/.test(normalized) && !/\.d\.[cm]?ts(?:$|[?#])/.test(normalized)
+  );
 }
 
 function collectWildcardTargets(value: unknown, out: string[]): void {
@@ -97,8 +112,11 @@ function inspectPackageJson(pkgPath: string): OffendingExport[] | null {
   let stat: { mtimeMs: number; size: number };
   try {
     stat = statSync(pkgPath);
-  } catch {
-    return null;
+  } catch (error: unknown) {
+    if (isMissingFsEntry(error)) {
+      return null;
+    }
+    throw error;
   }
   const cached = parsedPackageCache.get(pkgPath);
   if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
@@ -107,8 +125,11 @@ function inspectPackageJson(pkgPath: string): OffendingExport[] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(pkgPath, "utf8"));
-  } catch {
-    return null;
+  } catch (error: unknown) {
+    if (error instanceof SyntaxError || isMissingFsEntry(error)) {
+      return null;
+    }
+    throw error;
   }
   const exportsField =
     typeof parsed === "object" && parsed !== null

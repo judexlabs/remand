@@ -1,8 +1,19 @@
 {
   "name": "remand-workspace",
   "private": true,
-  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "build": "pnpm --filter @judexlabs/remand-lint build",
+    "test": "pnpm --filter @judexlabs/remand-lint test",
+    "typecheck": "pnpm --filter @judexlabs/remand-lint typecheck",
+    "lint": "vp lint",
+    "fmt": "vp fmt"
+  },
+  "devDependencies": {
+    "@judexlabs/remand-lint": "workspace:*",
+    "vite-plus": "^1.11.1"
+  },
   "engines": {
     "node": ">=22.18.0"
-  }
+  },
+  "packageManager": "pnpm@12.30.1"
 }

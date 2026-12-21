@@ -48,7 +48,10 @@ function detectColdStart(
   if (chain.length === 1) {
     const binding = namedImports.get(first);
     if (binding) {
-      if (CHILD_PROCESS_MODULE_RE.test(binding.source) && CHILD_PROCESS_METHODS.has(binding.importedName)) {
+      if (
+        CHILD_PROCESS_MODULE_RE.test(binding.source) &&
+        CHILD_PROCESS_METHODS.has(binding.importedName)
+      ) {
         return `${binding.importedName}()`;
       }
       if (PUPPETEER_MODULES.has(binding.source) && binding.importedName === "launch") {
@@ -88,10 +91,18 @@ function detectColdStart(
       ) {
         return `${binding.importedName}.${second}()`;
       }
-      if (PUPPETEER_MODULES.has(binding.source) && binding.importedName === "default" && second === "launch") {
+      if (
+        PUPPETEER_MODULES.has(binding.source) &&
+        binding.importedName === "default" &&
+        second === "launch"
+      ) {
         return "puppeteer.launch()";
       }
-      if (CHILD_PROCESS_MODULE_RE.test(binding.source) && binding.importedName === "default" && CHILD_PROCESS_METHODS.has(second)) {
+      if (
+        CHILD_PROCESS_MODULE_RE.test(binding.source) &&
+        binding.importedName === "default" &&
+        CHILD_PROCESS_METHODS.has(second)
+      ) {
         return `${first}.${second}()`;
       }
       return null;
@@ -115,7 +126,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow spawning child processes, launching browsers, or running builds inside individual test bodies.",
+      description:
+        "Disallow spawning child processes, launching browsers, or running builds inside individual test bodies.",
     },
     schema: [],
   },
@@ -173,7 +185,10 @@ const rule: RuleModule = {
         if (hit !== null) {
           context.report({
             node,
-            message: formatRuleMessage("no-cold-start-in-test", `Cold-start operation \`${hit}\` runs inside a test body.`),
+            message: formatRuleMessage(
+              "no-cold-start-in-test",
+              `Cold-start operation \`${hit}\` runs inside a test body.`,
+            ),
           });
         }
       },

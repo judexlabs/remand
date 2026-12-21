@@ -18,7 +18,7 @@ describe("recommended rules (dual-engine: Oxlint + ESLint)", () => {
           code: 'import { vi, it, expect } from "vitest";\nit("observes", () => {\n  const obj = { fn: (x: number) => x + 1 };\n  const spy = vi.spyOn(obj, "fn");\n  expect(obj.fn(1)).toBe(2);\n  expect(spy).toHaveBeenCalledWith(1);\n});\n',
         },
         {
-          code: 'const app = createApp();\nexport const run = () => app.start();\n',
+          code: "const app = createApp();\nexport const run = () => app.start();\n",
           options: [{ appFactories: ["createApp"] }],
         },
         {

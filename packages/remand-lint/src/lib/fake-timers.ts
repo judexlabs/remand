@@ -1,5 +1,11 @@
 import { getMemberChain, type EstreeNode } from "./ast.js";
-import { getCallbackArg, getHookKind, isSingleTestCall, isSuiteCall, type RuleNode } from "./rule-utils.js";
+import {
+  getCallbackArg,
+  getHookKind,
+  isSingleTestCall,
+  isSuiteCall,
+  type RuleNode,
+} from "./rule-utils.js";
 
 type ScopeKind = "program" | "suite" | "test" | "setupHook" | "teardownHook" | "fn";
 

@@ -68,14 +68,17 @@ function isPollCall(node: EstreeNode): boolean {
   if (chain.length === 2 && chain[0] === "expect" && chain[1] === "poll") {
     return true;
   }
-  return chain.length === 2 && chain[0] === "vi" && (chain[1] === "waitFor" || chain[1] === "waitUntil");
+  return (
+    chain.length === 2 && chain[0] === "vi" && (chain[1] === "waitFor" || chain[1] === "waitUntil")
+  );
 }
 
 const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow polling spy counters or looping on wall-clock deadlines instead of awaiting explicit signals.",
+      description:
+        "Disallow polling spy counters or looping on wall-clock deadlines instead of awaiting explicit signals.",
     },
     schema: [],
   },
@@ -88,7 +91,10 @@ const rule: RuleModule = {
       if (node["test"] && subtreeContains(node["test"], isClockNowCall)) {
         context.report({
           node,
-          message: formatRuleMessage("no-unsignaled-poll", "Wall-clock deadline polling loop in test."),
+          message: formatRuleMessage(
+            "no-unsignaled-poll",
+            "Wall-clock deadline polling loop in test.",
+          ),
         });
       }
     };
@@ -105,7 +111,10 @@ const rule: RuleModule = {
         if (args[0] !== undefined && subtreeContains(args[0], isSpyCounterAccess)) {
           context.report({
             node,
-            message: formatRuleMessage("no-unsignaled-poll", "Polling spy or mock call counter without an explicit signal."),
+            message: formatRuleMessage(
+              "no-unsignaled-poll",
+              "Polling spy or mock call counter without an explicit signal.",
+            ),
           });
         }
       },

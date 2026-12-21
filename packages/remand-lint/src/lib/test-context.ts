@@ -81,5 +81,7 @@ export function isLifecycleHookCall(node: unknown): boolean {
     return false;
   }
   const chain = getMemberChain(rec["callee"]);
-  return chain !== null && chain.length === 1 && chain[0] !== undefined && LIFECYCLE_HOOKS.has(chain[0]);
+  return (
+    chain !== null && chain.length === 1 && chain[0] !== undefined && LIFECYCLE_HOOKS.has(chain[0])
+  );
 }

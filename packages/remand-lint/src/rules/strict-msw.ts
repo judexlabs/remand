@@ -1,5 +1,11 @@
 import { formatRuleMessage } from "../catalog.js";
-import { getMemberChain, getObjectProperty, getStaticStringValue, unwrapExpression, type EstreeNode } from "../lib/ast.js";
+import {
+  getMemberChain,
+  getObjectProperty,
+  getStaticStringValue,
+  unwrapExpression,
+  type EstreeNode,
+} from "../lib/ast.js";
 import {
   collectImportDeclaration,
   getRuleFilename,
@@ -13,7 +19,16 @@ import {
 import { isTestOrFixtureFile } from "../lib/test-context.js";
 
 const MSW_SETUP_FILE_RE = /(?:^|\/)(?:mocks?|msw)\/|(?:^|\/)(?:test[-_.])?setup\.[cm]?[jt]sx?$/i;
-const NODE_SERVER_MODULES = new Set(["http", "https", "net", "tls", "node:http", "node:https", "node:net", "node:tls"]);
+const NODE_SERVER_MODULES = new Set([
+  "http",
+  "https",
+  "net",
+  "tls",
+  "node:http",
+  "node:https",
+  "node:net",
+  "node:tls",
+]);
 const MSW_NODE_MODULES = new Set(["msw/node"]);
 const MSW_BROWSER_MODULES = new Set(["msw/browser"]);
 
@@ -90,7 +105,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: 'Require `onUnhandledRequest: "error"` (and `onUnhandledFrame: "error"` when set) when starting MSW.',
+      description:
+        'Require `onUnhandledRequest: "error"` (and `onUnhandledFrame: "error"` when set) when starting MSW.',
     },
     schema: [],
   },
@@ -150,7 +166,8 @@ const rule: RuleModule = {
         }
 
         const obj = unwrapExpression(callee["object"]);
-        const receiverName = obj?.type === "Identifier" && typeof obj["name"] === "string" ? obj["name"] : null;
+        const receiverName =
+          obj?.type === "Identifier" && typeof obj["name"] === "string" ? obj["name"] : null;
         const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
 
         if (method === "start") {

@@ -59,8 +59,7 @@ function collectPatternNames(pattern: unknown, target: Set<string>): void {
 function isRequireCall(node: unknown): boolean {
   const target = unwrapExpression(node);
   return (
-    target?.type === "CallExpression" &&
-    getMemberChain(target["callee"])?.join(".") === "require"
+    target?.type === "CallExpression" && getMemberChain(target["callee"])?.join(".") === "require"
   );
 }
 
@@ -68,7 +67,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow mutating imported module bindings or objects inside test and fixture files.",
+      description:
+        "Disallow mutating imported module bindings or objects inside test and fixture files.",
     },
     schema: [],
   },
@@ -116,7 +116,10 @@ const rule: RuleModule = {
     const report = (node: unknown, rootName: string): void => {
       context.report({
         node,
-        message: formatRuleMessage("no-imported-mutation", `Mutating imported binding \`${rootName}\` leaks cross-test state.`),
+        message: formatRuleMessage(
+          "no-imported-mutation",
+          `Mutating imported binding \`${rootName}\` leaks cross-test state.`,
+        ),
       });
     };
 
@@ -206,7 +209,8 @@ const rule: RuleModule = {
 
         if (callee?.type === "MemberExpression") {
           const prop = callee["property"] as Record<string, unknown> | undefined;
-          const method = !callee["computed"] && prop?.["type"] === "Identifier" ? prop["name"] : null;
+          const method =
+            !callee["computed"] && prop?.["type"] === "Identifier" ? prop["name"] : null;
           if (typeof method === "string" && MUTATING_METHODS.has(method)) {
             const root = isImportedRoot(callee["object"]);
             if (root !== null) {

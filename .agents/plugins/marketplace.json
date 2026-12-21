@@ -1,0 +1,24 @@
+{
+  "name": "remand",
+  "version": "0.1.0",
+  "license": "MIT",
+  "homepage": "https://github.com/judexlabs/remand",
+  "repository": "https://github.com/judexlabs/remand",
+  "interface": {
+    "displayName": "Remand"
+  },
+  "plugins": [
+    {
+      "name": "remand",
+      "version": "0.1.0",
+      "source": {
+        "source": "local",
+        "path": "./plugins/remand"
+      },
+      "policy": {
+        "installation": "AVAILABLE"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

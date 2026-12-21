@@ -35,7 +35,7 @@ export function getSourceLines(context: RuleContext): readonly string[] {
   if (typeof sc.getLines === "function") {
     return sc.getLines();
   }
-  const text = typeof sc.text === "string" ? sc.text : sc.getText?.() ?? "";
+  const text = typeof sc.text === "string" ? sc.text : (sc.getText?.() ?? "");
   return text.length > 0 ? text.split(/\r?\n/) : [];
 }
 
@@ -78,10 +78,7 @@ export function isDirectiveComment(comment: SourceComment): boolean {
 /**
  * Return true when the comment appears on a line with only leading whitespace before it.
  */
-export function isStandaloneLineComment(
-  comment: SourceComment,
-  lines: readonly string[],
-): boolean {
+export function isStandaloneLineComment(comment: SourceComment, lines: readonly string[]): boolean {
   const start = comment.loc?.start;
   if (!start) {
     return false;

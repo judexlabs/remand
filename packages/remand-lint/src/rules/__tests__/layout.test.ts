@@ -228,7 +228,11 @@ describe("layout rules (dual-engine: Oxlint + ESLint)", () => {
       const config = [
         {
           files: ["**/*.ts"],
-          languageOptions: { parser: tsParser, ecmaVersion: "latest" as const, sourceType: "module" as const },
+          languageOptions: {
+            parser: tsParser,
+            ecmaVersion: "latest" as const,
+            sourceType: "module" as const,
+          },
           plugins: { "remand-lint": eslintPlugin },
           rules: { "remand-lint/package-exports": "error" as const },
         },

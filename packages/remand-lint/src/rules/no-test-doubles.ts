@@ -48,7 +48,9 @@ function parseAppFactories(options: readonly unknown[] | undefined): Set<string>
   if (!Array.isArray(factories)) {
     return new Set();
   }
-  return new Set(factories.filter((item): item is string => typeof item === "string" && item.length > 0));
+  return new Set(
+    factories.filter((item): item is string => typeof item === "string" && item.length > 0),
+  );
 }
 
 function isPrototypeMember(node: unknown): boolean {
@@ -115,7 +117,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow module mocks, function stubs, global stubs, replacement spies, and prototype patching in tests.",
+      description:
+        "Disallow module mocks, function stubs, global stubs, replacement spies, and prototype patching in tests.",
     },
     schema: [
       {
@@ -200,11 +203,17 @@ const rule: RuleModule = {
 
         if (callee?.type === "MemberExpression") {
           const prop = callee["property"] as Record<string, unknown> | undefined;
-          const method = !callee["computed"] && prop?.["type"] === "Identifier" ? prop["name"] : null;
+          const method =
+            !callee["computed"] && prop?.["type"] === "Identifier" ? prop["name"] : null;
           const obj = unwrapExpression(callee["object"]);
 
           if (typeof method === "string" && SPY_REPLACEMENT_METHODS.has(method)) {
-            if (isSpyOnCall(obj) || (obj?.type === "Identifier" && typeof obj["name"] === "string" && spyVars.has(obj["name"]))) {
+            if (
+              isSpyOnCall(obj) ||
+              (obj?.type === "Identifier" &&
+                typeof obj["name"] === "string" &&
+                spyVars.has(obj["name"]))
+            ) {
               report(node, `spy.${method}()`);
               return;
             }
@@ -213,7 +222,9 @@ const rule: RuleModule = {
           if (method === "request" && appFactories.size > 0) {
             if (
               isAppFactoryCall(obj, appFactories) ||
-              (obj?.type === "Identifier" && typeof obj["name"] === "string" && appVars.has(obj["name"]))
+              (obj?.type === "Identifier" &&
+                typeof obj["name"] === "string" &&
+                appVars.has(obj["name"]))
             ) {
               report(node, "in-process app.request() call");
             }

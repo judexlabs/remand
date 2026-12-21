@@ -50,6 +50,7 @@ export function formatRuleMessage(lintRuleName: string, summary?: string): strin
   if (!rule) {
     throw new Error(`Unknown remand-lint rule in catalog/rules.json: ${lintRuleName}`);
   }
-  const headline = summary !== undefined && summary.trim().length > 0 ? summary.trim() : rule.summary;
+  const headline =
+    summary !== undefined && summary.trim().length > 0 ? summary.trim() : rule.summary;
   return `${headline}\nWhy: ${rule.why}\nFix: ${rule.fix}\nDo NOT: ${rule.do_not}`;
 }

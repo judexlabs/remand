@@ -64,7 +64,7 @@ describe("strict rules (dual-engine: Oxlint + ESLint)", () => {
       valid: [
         {
           filename: "src/app.ts",
-          code: "export function safe(x: unknown): string {\n  return typeof x === \"string\" ? x : \"\";\n}\n",
+          code: 'export function safe(x: unknown): string {\n  return typeof x === "string" ? x : "";\n}\n',
         },
         {
           filename: "src/app.ts",

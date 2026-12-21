@@ -24,7 +24,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow fixed wall-clock sleeps in tests, including helpers imported via relative paths or tsconfig aliases.",
+      description:
+        "Disallow fixed wall-clock sleeps in tests, including helpers imported via relative paths or tsconfig aliases.",
     },
     schema: [],
   },
@@ -80,14 +81,20 @@ const rule: RuleModule = {
         if (directKind === "playwright") {
           context.report({
             node,
-            message: formatRuleMessage("no-fixed-sleep", "Avoid fixed Playwright wait or networkidle delay in tests."),
+            message: formatRuleMessage(
+              "no-fixed-sleep",
+              "Avoid fixed Playwright wait or networkidle delay in tests.",
+            ),
           });
           return;
         }
         if (directKind === "wallclock") {
           context.report({
             node,
-            message: formatRuleMessage("no-fixed-sleep", "Avoid fixed wall-clock sleep (not controlled by fake timers)."),
+            message: formatRuleMessage(
+              "no-fixed-sleep",
+              "Avoid fixed wall-clock sleep (not controlled by fake timers).",
+            ),
           });
           return;
         }
@@ -95,7 +102,10 @@ const rule: RuleModule = {
           if (!fakeTimers.isActive()) {
             context.report({
               node,
-              message: formatRuleMessage("no-fixed-sleep", "Avoid fixed wall-clock sleep outside fake timers."),
+              message: formatRuleMessage(
+                "no-fixed-sleep",
+                "Avoid fixed wall-clock sleep outside fake timers.",
+              ),
             });
           }
           return;

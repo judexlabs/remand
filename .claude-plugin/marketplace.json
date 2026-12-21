@@ -1,0 +1,32 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "remand",
+  "version": "0.1.0",
+  "license": "MIT",
+  "homepage": "https://github.com/judexlabs/remand",
+  "repository": "https://github.com/judexlabs/remand",
+  "metadata": {
+    "description": "Agent-first verification gate plugin wrapping native linters, diff integrity guards, unidirectional ratchets, and read-only MCP diagnostics."
+  },
+  "owner": {
+    "name": "Judex Labs",
+    "url": "https://github.com/judexlabs/remand"
+  },
+  "plugins": [
+    {
+      "name": "remand",
+      "description": "Audit diffs for suppressions and test tampering, enforce fresh test receipts, track unidirectional ratchets, and inspect deterministic remediation guidance via Remand MCP.",
+      "version": "0.1.0",
+      "license": "MIT",
+      "author": {
+        "name": "Judex Labs",
+        "url": "https://github.com/judexlabs/remand"
+      },
+      "source": "./plugins/remand",
+      "category": "development",
+      "homepage": "https://github.com/judexlabs/remand",
+      "repository": "https://github.com/judexlabs/remand",
+      "tags": ["remand", "verification-gate", "lint", "testing", "mcp", "rust", "typescript"]
+    }
+  ]
+}

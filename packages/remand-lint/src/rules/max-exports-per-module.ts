@@ -96,7 +96,9 @@ function countModuleExports(program: RuleNode): number {
     const specifiers = rec["specifiers"];
     if (Array.isArray(specifiers)) {
       for (const spec of specifiers) {
-        const exported = getExportedName((spec as Record<string, unknown> | undefined)?.["exported"]);
+        const exported = getExportedName(
+          (spec as Record<string, unknown> | undefined)?.["exported"],
+        );
         if (exported !== null) {
           exportedNames.add(exported);
         }

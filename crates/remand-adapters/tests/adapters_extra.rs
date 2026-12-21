@@ -320,3 +320,101 @@ fn ts_adapter_falls_back_to_eslint_when_vp_and_oxlint_missing() {
     );
     assert_eq!(calls[0].args, vec!["--format", "json", "."]);
 }
+
+struct OutputFileRunner {
+    calls: std::sync::Mutex<Vec<remand_adapters::CommandSpec>>,
+    json_payload: Option<String>,
+    stdout: String,
+}
+
+impl remand_adapters::CommandRunner for OutputFileRunner {
+    fn exists(&self, program: &std::path::Path, _cwd: &std::path::Path) -> bool {
+        program.file_name().and_then(|n| n.to_str()) == Some("vp")
+    }
+
+    fn run(
+        &self,
+        spec: &remand_adapters::CommandSpec,
+    ) -> Result<CommandOutput, remand_adapters::ProcessError> {
+        if let Ok(mut guard) = self.calls.lock() {
+            guard.push(spec.clone());
+        }
+        if let Some(payload) = &self.json_payload
+            && let Some(path) = spec
+                .args
+                .iter()
+                .find_map(|arg| arg.strip_prefix("--outputFile="))
+        {
+            std::fs::write(path, payload).map_err(|source| {
+                remand_adapters::ProcessError::Spawn {
+                    program: spec.program.display().to_string(),
+                    source,
+                }
+            })?;
+        }
+        Ok(CommandOutput {
+            status: 0,
+            stdout: self.stdout.clone(),
+            stderr: String::new(),
+        })
+    }
+}
+
+#[test]
+fn ts_adapter_test_reads_output_file_when_vp_emits_banner_stdout() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    write_file(
+        root,
+        "package.json",
+        r#"{"name":"vp-app","devDependencies":{"vite-plus":"1.0.0"}}"#,
+    );
+    let stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+        has_tests: true,
+        remand_lint_active: false,
+    };
+
+    let json = r#"{"numPassedTests":35,"numFailedTests":0,"numPendingTests":1,"numTodoTests":2}"#;
+    let runner = OutputFileRunner {
+        calls: std::sync::Mutex::new(Vec::new()),
+        json_payload: Some(json.to_owned()),
+        stdout: "JSON report written to /tmp/report.json\n".to_owned(),
+    };
+    let adapter = TsAdapter::with_runner(runner);
+    let receipt = match adapter.test(&stack, &RemandConfig::default(), &[]) {
+        Ok(r) => r,
+        Err(err) => panic!("expected vp test receipt from --outputFile: {err}"),
+    };
+    assert_eq!(receipt.passed, 35);
+    assert_eq!(receipt.failed, 0);
+    assert_eq!(receipt.skipped, 3);
+    let recorded = match adapter.runner().calls.lock() {
+        Ok(g) => g.clone(),
+        Err(err) => panic!("mutex poisoned: {err}"),
+    };
+    assert!(
+        recorded[0]
+            .args
+            .iter()
+            .any(|arg| arg.starts_with("--outputFile="))
+    );
+
+    let fallback_runner = OutputFileRunner {
+        calls: std::sync::Mutex::new(Vec::new()),
+        json_payload: None,
+        stdout: json.to_owned(),
+    };
+    let fallback_adapter = TsAdapter::with_runner(fallback_runner);
+    let fallback_receipt = match fallback_adapter.test(&stack, &RemandConfig::default(), &[]) {
+        Ok(r) => r,
+        Err(err) => panic!("expected stdout JSON fallback receipt: {err}"),
+    };
+    assert_eq!(fallback_receipt.passed, 35);
+    assert_eq!(fallback_receipt.skipped, 3);
+}

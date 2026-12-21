@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "description": "Zero-compromise honesty, test-integrity, type-safety, and layout lint rules for Oxlint and ESLint v9+.",
   "license": "MIT",
-  "type": "module",
   "files": [
     "dist",
     "configs"
   ],
+  "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -22,9 +22,6 @@
     "./oxlint/layout": "./configs/layout.json",
     "./oxlint/all": "./configs/all.json",
     "./package.json": "./package.json"
-  },
-  "engines": {
-    "node": ">=22.18.0"
   },
   "publishConfig": {
     "access": "public"
@@ -49,5 +46,8 @@
     "typescript": "^6.0.3",
     "vite-plus": "^1.11.1",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   }
 }

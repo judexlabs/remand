@@ -1,7 +1,11 @@
 export type EstreeNode = Record<string, unknown> & { type: string };
 
 function isEstreeNode(value: unknown): value is EstreeNode {
-  return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { type?: unknown }).type === "string"
+  );
 }
 
 /**

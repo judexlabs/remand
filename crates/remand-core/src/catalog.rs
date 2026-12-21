@@ -208,7 +208,9 @@ mod tests {
             .collect();
         assert_eq!(lint_rules.len(), 15);
         assert_eq!(
-            catalog.by_lint_rule("no-fixed-sleep").map(|r| r.id.as_str()),
+            catalog
+                .by_lint_rule("no-fixed-sleep")
+                .map(|r| r.id.as_str()),
             Some("RMD-TS-002")
         );
         assert_eq!(

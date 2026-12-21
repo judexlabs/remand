@@ -1,4 +1,10 @@
-import { getMemberChain, getPropertyKey, getStaticStringValue, unwrapExpression, type EstreeNode } from "./ast.js";
+import {
+  getMemberChain,
+  getPropertyKey,
+  getStaticStringValue,
+  unwrapExpression,
+  type EstreeNode,
+} from "./ast.js";
 
 export interface SourceLocation {
   start: { line: number; column: number };
@@ -120,7 +126,11 @@ export function getRuleFilename(context: RuleContext): string {
  * Return true when a node is any JS/TS function node.
  */
 export function isFunctionNode(node: unknown): node is RuleNode {
-  return typeof node === "object" && node !== null && FUNCTION_TYPES.has((node as { type?: string }).type ?? "");
+  return (
+    typeof node === "object" &&
+    node !== null &&
+    FUNCTION_TYPES.has((node as { type?: string }).type ?? "")
+  );
 }
 
 /**
@@ -131,10 +141,16 @@ export function getStaticNumberValue(node: unknown): number | null {
   if (!target) {
     return null;
   }
-  if ((target.type === "Literal" || target.type === "NumericLiteral") && typeof target["value"] === "number") {
+  if (
+    (target.type === "Literal" || target.type === "NumericLiteral") &&
+    typeof target["value"] === "number"
+  ) {
     return Number.isFinite(target["value"]) ? target["value"] : null;
   }
-  if (target.type === "UnaryExpression" && (target["operator"] === "-" || target["operator"] === "+")) {
+  if (
+    target.type === "UnaryExpression" &&
+    (target["operator"] === "-" || target["operator"] === "+")
+  ) {
     const inner = getStaticNumberValue(target["argument"]);
     if (inner === null) {
       return null;
@@ -280,7 +296,10 @@ export function subtreeContains(
  */
 export function getRootIdentifierName(node: unknown): string | null {
   let current = unwrapExpression(node);
-  while (current && (current.type === "MemberExpression" || current.type === "OptionalMemberExpression")) {
+  while (
+    current &&
+    (current.type === "MemberExpression" || current.type === "OptionalMemberExpression")
+  ) {
     current = unwrapExpression(current["object"]);
   }
   if (current?.type === "Identifier" && typeof current["name"] === "string") {

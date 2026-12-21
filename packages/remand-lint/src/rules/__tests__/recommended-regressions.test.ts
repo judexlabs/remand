@@ -121,8 +121,7 @@ describe("recommended rules — fix round 1 regressions (Oxlint + ESLint)", () =
         {
           filename: "src/features/bun-helper.test.ts",
           files: {
-            "src/features/helpers/bun.ts":
-              "export const nap = (ms: number) => Bun.sleep(ms);\n",
+            "src/features/helpers/bun.ts": "export const nap = (ms: number) => Bun.sleep(ms);\n",
           },
           code: 'import { vi, it } from "vitest";\nimport { nap } from "./helpers/bun";\nit("bun helper ignores fake timers", async () => {\n  vi.useFakeTimers();\n  await nap(10);\n});\n',
           errors: [{ line: 5, messageIncludes: "Why:" }],

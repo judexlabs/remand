@@ -1,6 +1,11 @@
 import { formatRuleMessage } from "../catalog.js";
 import { unwrapExpression, type EstreeNode } from "../lib/ast.js";
-import { type RuleContext, type RuleModule, type RuleNode, type RuleVisitor } from "../lib/rule-utils.js";
+import {
+  type RuleContext,
+  type RuleModule,
+  type RuleNode,
+  type RuleVisitor,
+} from "../lib/rule-utils.js";
 
 function isDiscardingVoidOperand(node: unknown): boolean {
   const operand = unwrapExpression(node);
@@ -10,7 +15,11 @@ function isDiscardingVoidOperand(node: unknown): boolean {
   if (operand.type === "Identifier" || operand.type === "Literal") {
     return true;
   }
-  return operand.type === "UnaryExpression" && operand["operator"] === "void" && isDiscardingVoidOperand(operand["argument"]);
+  return (
+    operand.type === "UnaryExpression" &&
+    operand["operator"] === "void" &&
+    isDiscardingVoidOperand(operand["argument"])
+  );
 }
 
 function isDiscardingExpression(node: unknown): boolean {
@@ -46,7 +55,10 @@ function isDiscardingBlock(block: unknown): boolean {
     if (rec.type === "ExpressionStatement" && isDiscardingExpression(rec["expression"])) {
       continue;
     }
-    if (rec.type === "ReturnStatement" && (rec["argument"] === null || isDiscardingExpression(rec["argument"]))) {
+    if (
+      rec.type === "ReturnStatement" &&
+      (rec["argument"] === null || isDiscardingExpression(rec["argument"]))
+    ) {
       continue;
     }
     return false;
@@ -76,7 +88,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow empty catch blocks and discarding .catch() / .then(_, onRejected) handlers.",
+      description:
+        "Disallow empty catch blocks and discarding .catch() / .then(_, onRejected) handlers.",
     },
     schema: [],
   },
@@ -86,7 +99,10 @@ const rule: RuleModule = {
         if (isDiscardingBlock(node["body"])) {
           context.report({
             node,
-            message: formatRuleMessage("no-silent-catch", "Empty or no-op catch block silently swallows errors."),
+            message: formatRuleMessage(
+              "no-silent-catch",
+              "Empty or no-op catch block silently swallows errors.",
+            ),
           });
         }
       },
@@ -102,14 +118,20 @@ const rule: RuleModule = {
         if (method === "catch" && args.length >= 1 && isDiscardingCallback(args[0])) {
           context.report({
             node,
-            message: formatRuleMessage("no-silent-catch", "`.catch()` callback silently discards rejections."),
+            message: formatRuleMessage(
+              "no-silent-catch",
+              "`.catch()` callback silently discards rejections.",
+            ),
           });
           return;
         }
         if (method === "then" && args.length >= 2 && isDiscardingCallback(args[1])) {
           context.report({
             node,
-            message: formatRuleMessage("no-silent-catch", "`.then(_, onRejected)` callback silently discards rejections."),
+            message: formatRuleMessage(
+              "no-silent-catch",
+              "`.then(_, onRejected)` callback silently discards rejections.",
+            ),
           });
         }
       },

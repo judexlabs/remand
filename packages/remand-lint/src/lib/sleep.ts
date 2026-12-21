@@ -95,7 +95,12 @@ export function classifyDirectSleepCall(
     if (chain.length === 1 && first === "setTimeout") {
       return "timer";
     }
-    if (chain.length === 2 && first !== undefined && GLOBAL_TIMER_OBJECTS.has(first) && second === "setTimeout") {
+    if (
+      chain.length === 2 &&
+      first !== undefined &&
+      GLOBAL_TIMER_OBJECTS.has(first) &&
+      second === "setTimeout"
+    ) {
       return "timer";
     }
     if (chain.length === 2 && first === "Bun" && (second === "sleep" || second === "sleepSync")) {
@@ -103,7 +108,11 @@ export function classifyDirectSleepCall(
     }
     if (chain.length === 1 && first !== undefined && namedImports) {
       const binding = namedImports.get(first);
-      if (binding && TIMERS_MODULE_RE.test(binding.source) && binding.importedName === "setTimeout") {
+      if (
+        binding &&
+        TIMERS_MODULE_RE.test(binding.source) &&
+        binding.importedName === "setTimeout"
+      ) {
         return "timer";
       }
     }
@@ -135,7 +144,11 @@ export function classifyDirectSleepCall(
   if (method === "waitForTimeout") {
     return "playwright";
   }
-  if (method === "waitForLoadState" && args.length >= 1 && getAnyStaticString(args[0]) === "networkidle") {
+  if (
+    method === "waitForLoadState" &&
+    args.length >= 1 &&
+    getAnyStaticString(args[0]) === "networkidle"
+  ) {
     return "playwright";
   }
   if (method !== null && NETWORKIDLE_OPTION_METHODS.has(method)) {
@@ -176,7 +189,10 @@ function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown | 
       }
     }
     for (const spec of stmt.specifiers) {
-      if (spec.type === "ExportSpecifier" && getAnyPropertyKey({ type: "Property", key: spec.exported }) === exportName) {
+      if (
+        spec.type === "ExportSpecifier" &&
+        getAnyPropertyKey({ type: "Property", key: spec.exported }) === exportName
+      ) {
         const localName = getAnyPropertyKey({ type: "Property", key: spec.local });
         if (localName !== null) {
           return findLocalDeclaration(ast, localName);

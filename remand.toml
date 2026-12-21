@@ -1,0 +1,51 @@
+version = 1
+
+[gate]
+default_mode = "human"
+max_issues = 10
+fail_on_missing_tool = true
+
+[ignore]
+paths = ["tests/adversarial/**", "fixtures/**"]
+
+[diff]
+base = "HEAD"
+lock_configs = [
+  "remand.toml",
+  ".oxlintrc*",
+  "eslint.config.*",
+  "vite.config.*",
+  "vitest.config.*",
+  "tsconfig*.json",
+  "Cargo.toml",
+  "pyproject.toml",
+  "ruff.toml",
+  ".golangci.yml",
+  ".github/workflows/*",
+]
+allow_ratchet_shrink_in_agent_mode = true
+
+[evidence]
+require_receipt = false
+receipt_path = ".remand/receipt.json"
+max_skipped_tests = 0
+
+[guards]
+contract_comments = "diff"
+allowed_comment_prefixes = ["WHY", "INVARIANT", "SAFETY", "WARNING", "WAIVER"]
+max_file_lines = 500
+max_files_per_dir = 20
+
+[adapters.ts]
+enabled = true
+runner = "vp"
+
+[adapters.rust]
+enabled = true
+
+[adapters.python]
+enabled = "auto"
+
+[adapters.go]
+enabled = "auto"
+allow_go_vet_fallback = false

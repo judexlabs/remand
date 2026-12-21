@@ -4,6 +4,7 @@ use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
 use remand_core::diff::compute_tree_hash;
 use remand_core::evidence::ScopeReceipt;
+use tempfile::NamedTempFile;
 
 use crate::detect::{detect_remand_lint_active, detect_vp_project};
 use crate::process::{
@@ -283,6 +284,17 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
                 detail: "no JS/TS test runner found".to_owned(),
             });
         };
+        let report_file = if use_tap {
+            None
+        } else {
+            Some(NamedTempFile::new().map_err(|source| AdapterError::Io {
+                path: stack.root.join("vitest-report.json"),
+                source,
+            })?)
+        };
+        if let Some(tmp) = &report_file {
+            args.push(format!("--outputFile={}", tmp.path().display()));
+        }
         args.extend(extra_args.iter().cloned());
 
         let out = run_spec(&self.runner, program, args, &stack.root).map_err(|err| {
@@ -296,7 +308,13 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         let (passed, failed, skipped) = if use_tap {
             parse_tap_summary(&out.stdout)
         } else {
-            parse_vitest_json(&out.stdout)
+            // WHY: Vitest 5 / `vp test --reporter=json` writes JSON to disk and prints a banner; `--outputFile` avoids polluting the workspace tree hash.
+            let from_file = report_file
+                .as_ref()
+                .and_then(|tmp| std::fs::read_to_string(tmp.path()).ok())
+                .filter(|raw| !raw.trim().is_empty());
+            let payload = from_file.as_deref().unwrap_or(&out.stdout);
+            parse_vitest_json(payload)
         }
         .map_err(|message| AdapterError::Parse {
             tool: runner_name.to_owned(),

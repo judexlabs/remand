@@ -43,7 +43,8 @@ const rule: RuleModule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Disallow chained/double type assertions such as `as unknown as T` or `as any as T`.",
+      description:
+        "Disallow chained/double type assertions such as `as unknown as T` or `as any as T`.",
     },
     schema: [],
   },

@@ -175,7 +175,11 @@ const rule: RuleModule = {
             }
             return;
           }
-          if (chain.length === 2 && (first === "test" || first === "jest") && second === "setTimeout") {
+          if (
+            chain.length === 2 &&
+            (first === "test" || first === "jest") &&
+            second === "setTimeout"
+          ) {
             report(node, `${first}.setTimeout()`);
             return;
           }

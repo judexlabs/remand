@@ -34,9 +34,12 @@ async function bundleRuleForOxlint(ruleName: string, entryPath: string): Promise
   }
   registerBundleCleanup();
   const safeName = ruleName.replace(/[^a-zA-Z0-9_-]/g, "_");
-  // WHY: Placing the ephemeral bundle directly under node_modules/ preserves both
-  // bare-specifier resolution and ../../../catalog/rules.json depth for Oxlint's Node runtime.
-  const outFile = join(PACKAGE_ROOT, "node_modules", `.remand-harness-${process.pid}-${safeName}.mjs`);
+  // WHY: Placing the ephemeral bundle under node_modules/ preserves bare-specifier resolution and ../../../catalog/rules.json depth for Oxlint.
+  const outFile = join(
+    PACKAGE_ROOT,
+    "node_modules",
+    `.remand-harness-${process.pid}-${safeName}.mjs`,
+  );
   const bundle = await Rolldown.rolldown({
     input: entryPath,
     external: (id) => !id.startsWith(".") && !id.startsWith("/") && !id.startsWith("\0"),
@@ -108,7 +111,11 @@ function ruleMatches(diagRuleId: string, ruleName: string): boolean {
   );
 }
 
-function parseOxlintOutput(stdout: string, stderr: string, status: number | null): NormalizedDiagnostic[] {
+function parseOxlintOutput(
+  stdout: string,
+  stderr: string,
+  status: number | null,
+): NormalizedDiagnostic[] {
   const trimmed = stdout.trim();
   if (trimmed.length === 0) {
     throw new Error(`oxlint produced empty JSON output (status=${String(status)}): ${stderr}`);
@@ -124,11 +131,7 @@ function parseOxlintOutput(stdout: string, stderr: string, status: number | null
   }));
 }
 
-function runOxlint(
-  configPath: string,
-  targetFile: string,
-  cwd: string,
-): NormalizedDiagnostic[] {
+function runOxlint(configPath: string, targetFile: string, cwd: string): NormalizedDiagnostic[] {
   const proc = spawnSync(OXLINT_BIN, ["--format", "json", "-c", configPath, targetFile], {
     cwd,
     encoding: "utf8",
@@ -137,7 +140,9 @@ function runOxlint(
     throw proc.error;
   }
   if (proc.status !== 0 && proc.status !== 1) {
-    throw new Error(`oxlint exited with status ${String(proc.status)}: ${proc.stderr || proc.stdout}`);
+    throw new Error(
+      `oxlint exited with status ${String(proc.status)}: ${proc.stderr || proc.stdout}`,
+    );
   }
   return parseOxlintOutput(proc.stdout, proc.stderr, proc.status);
 }
@@ -192,37 +197,32 @@ function assertInvalidDiagnostics(
   expected: number | ExpectedRuleError[] | undefined,
 ): void {
   const matching = diagnostics.filter((diag) => ruleMatches(diag.ruleId, ruleName));
-  if (expected === undefined) {
-    expect(
-      matching.length,
-      `${engine} expected >=1 ${ruleName} diagnostic for ${filename}, got: ${JSON.stringify(diagnostics)}`,
-    ).toBeGreaterThanOrEqual(1);
-    return;
-  }
-  if (typeof expected === "number") {
-    expect(
-      matching.length,
-      `${engine} expected ${expected} ${ruleName} diagnostic(s) for ${filename}, got: ${JSON.stringify(diagnostics)}`,
-    ).toBe(expected);
-    return;
-  }
+  const expectedCount =
+    expected === undefined ? undefined : typeof expected === "number" ? expected : expected.length;
+  const countOk =
+    expectedCount === undefined ? matching.length >= 1 : matching.length === expectedCount;
   expect(
-    matching.length,
-    `${engine} expected ${expected.length} ${ruleName} diagnostic(s) for ${filename}, got: ${JSON.stringify(diagnostics)}`,
-  ).toBe(expected.length);
-  for (const [idx, exp] of expected.entries()) {
+    countOk,
+    `${engine} expected ${expectedCount === undefined ? ">=1" : String(expectedCount)} ${ruleName} diagnostic(s) for ${filename}, got: ${JSON.stringify(diagnostics)}`,
+  ).toBe(true);
+  const specList = Array.isArray(expected) ? expected : [];
+  const mismatches: string[] = [];
+  for (const [idx, exp] of specList.entries()) {
     const actual = matching[idx];
-    expect(actual, `${engine} missing diagnostic #${idx} for ${filename}`).toBeDefined();
-    if (exp.line !== undefined) {
-      expect(actual?.line, `${engine} line mismatch for ${filename}#${idx}`).toBe(exp.line);
+    if (!actual) {
+      mismatches.push(`missing diagnostic #${idx}`);
+      continue;
     }
-    if (exp.messageIncludes !== undefined) {
-      expect(
-        actual?.message,
-        `${engine} message mismatch for ${filename}#${idx}`,
-      ).toContain(exp.messageIncludes);
+    if (exp.line !== undefined && actual.line !== exp.line) {
+      mismatches.push(`#${idx} expected line ${exp.line}, got ${actual.line}`);
+    }
+    if (exp.messageIncludes !== undefined && !actual.message.includes(exp.messageIncludes)) {
+      mismatches.push(
+        `#${idx} expected message containing ${JSON.stringify(exp.messageIncludes)}, got ${JSON.stringify(actual.message)}`,
+      );
     }
   }
+  expect(mismatches, `${engine} mismatch for ${filename}`).toEqual([]);
 }
 
 async function materializePlugin(
@@ -274,13 +274,30 @@ function writeOxlintConfig(
   return writeTempFile(tempRoot, "__harness__/.oxlintrc.json", JSON.stringify(config, null, 2));
 }
 
+function assertValidDiagnostics(
+  relFile: string,
+  oxlintDiags: NormalizedDiagnostic[],
+  eslintDiags: NormalizedDiagnostic[],
+): void {
+  expect(
+    oxlintDiags,
+    `oxlint expected 0 diagnostics for valid case ${relFile}, got: ${JSON.stringify(oxlintDiags)}`,
+  ).toHaveLength(0);
+  expect(
+    eslintDiags,
+    `eslint expected 0 diagnostics for valid case ${relFile}, got: ${JSON.stringify(eslintDiags)}`,
+  ).toHaveLength(0);
+}
+
 async function runCaseBothEngines(
   ruleName: string,
   testCase: ValidTestCase,
   options: HarnessOptions | undefined,
-  mode: "valid" | "invalid",
-  expectedErrors?: number | ExpectedRuleError[],
-): Promise<void> {
+): Promise<{
+  relFile: string;
+  oxlintDiags: NormalizedDiagnostic[];
+  eslintDiags: NormalizedDiagnostic[];
+}> {
   const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), "remand-lint-case-")));
   try {
     if (testCase.files) {
@@ -306,21 +323,7 @@ async function runCaseBothEngines(
       testCase.code,
       testCase.options,
     );
-
-    if (mode === "valid") {
-      expect(
-        oxlintDiags,
-        `oxlint expected 0 diagnostics for valid case ${relFile}, got: ${JSON.stringify(oxlintDiags)}`,
-      ).toHaveLength(0);
-      expect(
-        eslintDiags,
-        `eslint expected 0 diagnostics for valid case ${relFile}, got: ${JSON.stringify(eslintDiags)}`,
-      ).toHaveLength(0);
-      return;
-    }
-
-    assertInvalidDiagnostics("oxlint", ruleName, relFile, oxlintDiags, expectedErrors);
-    assertInvalidDiagnostics("eslint", ruleName, relFile, eslintDiags, expectedErrors);
+    return { relFile, oxlintDiags, eslintDiags };
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
@@ -336,9 +339,24 @@ export async function assertRuleBothEngines(
   options?: HarnessOptions,
 ): Promise<void> {
   for (const validCase of cases.valid) {
-    await runCaseBothEngines(ruleName, validCase, options, "valid");
+    const result = await runCaseBothEngines(ruleName, validCase, options);
+    assertValidDiagnostics(result.relFile, result.oxlintDiags, result.eslintDiags);
   }
   for (const invalidCase of cases.invalid) {
-    await runCaseBothEngines(ruleName, invalidCase, options, "invalid", invalidCase.errors);
+    const result = await runCaseBothEngines(ruleName, invalidCase, options);
+    assertInvalidDiagnostics(
+      "oxlint",
+      ruleName,
+      result.relFile,
+      result.oxlintDiags,
+      invalidCase.errors,
+    );
+    assertInvalidDiagnostics(
+      "eslint",
+      ruleName,
+      result.relFile,
+      result.eslintDiags,
+      invalidCase.errors,
+    );
   }
 }

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "remand",
+  "displayName": "Remand",
+  "version": "0.1.0",
+  "description": "Agent-first verification gate that wraps native linters, enforces diff integrity and test receipts, prevents silent suppressions, and exposes read-only MCP diagnostics.",
+  "suggestedPrompts": [
+    "Run a Remand check in agent mode and fix all reported issues",
+    "Inspect the current test receipt and explain whether it is fresh",
+    "Check Remand ratchet baselines and sync any tightened metrics downward"
+  ],
+  "author": {
+    "name": "Judex Labs",
+    "url": "https://github.com/judexlabs/remand"
+  },
+  "homepage": "https://github.com/judexlabs/remand",
+  "repository": "https://github.com/judexlabs/remand",
+  "license": "MIT",
+  "keywords": ["remand", "verification-gate", "lint", "mcp", "testing", "rust", "typescript"]
+}
