@@ -110,6 +110,9 @@ fn classify_comment(
     if start_line(node) == 1 && trimmed.starts_with("#!") {
         return AllowKind::Single;
     }
+    if ctx.lang == GuardLang::Rust && is_rustdoc_comment(trimmed) {
+        return AllowKind::Single;
+    }
     let body = strip_comment_delimiters(raw);
     if body.is_empty() {
         return AllowKind::None;
@@ -131,17 +134,12 @@ fn classify_comment(
                 return AllowKind::Single;
             }
         }
-        GuardLang::Rust => {
-            if is_rustdoc_comment(trimmed) {
-                return AllowKind::Single;
-            }
-        }
         GuardLang::Go => {
             if is_go_doc_comment(comments, idx, ctx.source) {
                 return AllowKind::Continuable;
             }
         }
-        GuardLang::Python => {}
+        GuardLang::Rust | GuardLang::Python => {}
     }
     AllowKind::None
 }

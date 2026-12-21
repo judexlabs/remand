@@ -227,6 +227,64 @@ func C() string {
 }
 
 #[test]
+fn inline_and_colocated_waivers_do_not_authorize_next_line_suppressions() {
+    let dir = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let config = RemandConfig::default();
+
+    let diff = make_diff(
+        dir.path(),
+        vec![
+            added_file(
+                "src/bleed.py",
+                "import os  # noqa: F401  # WAIVER(t): re-export\ny = 1  # noqa\n",
+            ),
+            added_file(
+                "src/bleed.go",
+                "package demo\n\n//nolint:errcheck // WAIVER(t): best effort close\n//nolint:govet\nfunc A() {}\n",
+            ),
+            added_file(
+                "src/bleed.ts",
+                "// oxlint-disable-next-line no-console // WAIVER(t): debug\n// eslint-disable-next-line no-unused-vars\nexport const x = 1;\n",
+            ),
+            added_file(
+                "src/bleed_code.ts",
+                "export const a = 1; // WAIVER(t): inline\n// @ts-expect-error unwaived\nexport const b = 2;\n",
+            ),
+        ],
+    );
+
+    for mode in [Mode::Human, Mode::Ci] {
+        let out = match run_guards(dir.path(), &config, &diff, &default_opts(mode)) {
+            Ok(out) => out,
+            Err(err) => panic!("run_guards ({mode}) failed: {err}"),
+        };
+        assert_eq!(
+            rule_count(&out, "RMD-WVR-001", "src/bleed.py"),
+            1,
+            "mode={mode}"
+        );
+        assert_eq!(
+            rule_count(&out, "RMD-WVR-001", "src/bleed.go"),
+            1,
+            "mode={mode}"
+        );
+        assert_eq!(
+            rule_count(&out, "RMD-WVR-001", "src/bleed.ts"),
+            1,
+            "mode={mode}"
+        );
+        assert_eq!(
+            rule_count(&out, "RMD-WVR-001", "src/bleed_code.ts"),
+            1,
+            "mode={mode}"
+        );
+    }
+}
+
+#[test]
 fn silent_errors_and_prod_panics_across_4_languages() {
     let dir = match tempfile::tempdir() {
         Ok(d) => d,

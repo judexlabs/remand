@@ -315,3 +315,37 @@ fn workspace_scan_comment_scoping_and_edge_cases() {
     assert_eq!(fast_out.ratchet_counts.get("rust_unwrap"), None);
     assert_eq!(rule_count(&fast_out, "RMD-CMT-001", "src/legacy.rs"), 0);
 }
+
+#[test]
+fn multiparagraph_rustdoc_blank_lines_are_allowed_without_waiving_prose() {
+    let dir = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let config = RemandConfig::default();
+
+    let rs_src = "\
+//! Module summary.
+//!
+//! Second module paragraph.
+
+/// Function summary.
+///
+/// Second function paragraph.
+// prose right after rustdoc
+pub fn inc(x: i32) -> i32 {
+    x.saturating_add(1)
+}
+";
+    let diff = make_diff(dir.path(), vec![added_file("src/doc.rs", rs_src)]);
+    let out = match run_guards(dir.path(), &config, &diff, &default_opts(Mode::Human)) {
+        Ok(out) => out,
+        Err(err) => panic!("run_guards failed: {err}"),
+    };
+    assert_eq!(
+        rule_count(&out, "RMD-CMT-001", "src/doc.rs"),
+        1,
+        "{:?}",
+        rules_for_file(&out, "src/doc.rs")
+    );
+}

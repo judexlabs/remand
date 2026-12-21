@@ -23,13 +23,23 @@ pub(crate) fn check_waivers(
     }
 
     let mut waiver_by_line: BTreeMap<usize, WaiverComment> = BTreeMap::new();
+    let mut standalone_waiver_lines: BTreeSet<usize> = BTreeSet::new();
+    let mut suppressed_lines: BTreeSet<usize> = BTreeSet::new();
     let mut comment_nodes = Vec::new();
     let mut rust_attrs = Vec::new();
 
     walk_tree(root, |node| {
         if is_comment_node(node, lang) {
-            let status = parse_waiver_comment(node_text(node, source));
+            let text = node_text(node, source);
+            let status = parse_waiver_comment(text);
+            let has_suppression = detect_comment_suppression(text, lang).is_some();
+            if has_suppression {
+                for line in start_line(node)..=end_line(node) {
+                    suppressed_lines.insert(line);
+                }
+            }
             if status != WaiverComment::None {
+                let standalone = !has_suppression && is_standalone_comment_node(node, source);
                 for line in start_line(node)..=end_line(node) {
                     waiver_by_line
                         .entry(line)
@@ -39,15 +49,29 @@ pub(crate) fn check_waivers(
                             }
                         })
                         .or_insert_with(|| status.clone());
+                    if standalone && status == WaiverComment::Valid {
+                        standalone_waiver_lines.insert(line);
+                    }
                 }
             }
             comment_nodes.push(node);
         } else if lang == GuardLang::Rust
             && matches!(node.kind(), "attribute_item" | "inner_attribute_item")
         {
+            if detect_rust_allow_attr(node, source).is_some() {
+                for line in start_line(node)..=end_line(node) {
+                    suppressed_lines.insert(line);
+                }
+            }
             rust_attrs.push(node);
         }
     });
+
+    let ctx = WaiverLineContext {
+        waiver_by_line: &waiver_by_line,
+        standalone_waiver_lines: &standalone_waiver_lines,
+        suppressed_lines: &suppressed_lines,
+    };
 
     let mut diagnostics = Vec::new();
 
@@ -80,14 +104,7 @@ pub(crate) fn check_waivers(
             }
             WaiverComment::None => {
                 if let Some(directive) = has_suppression {
-                    evaluate_suppression(
-                        &mut diagnostics,
-                        file,
-                        node,
-                        directive,
-                        mode,
-                        &waiver_by_line,
-                    );
+                    evaluate_suppression(&mut diagnostics, file, node, directive, mode, &ctx);
                 }
             }
         }
@@ -98,18 +115,29 @@ pub(crate) fn check_waivers(
             continue;
         }
         if let Some(directive) = detect_rust_allow_attr(node, source) {
-            evaluate_suppression(
-                &mut diagnostics,
-                file,
-                node,
-                directive,
-                mode,
-                &waiver_by_line,
-            );
+            evaluate_suppression(&mut diagnostics, file, node, directive, mode, &ctx);
         }
     }
 
     diagnostics
+}
+
+struct WaiverLineContext<'a> {
+    waiver_by_line: &'a BTreeMap<usize, WaiverComment>,
+    standalone_waiver_lines: &'a BTreeSet<usize>,
+    suppressed_lines: &'a BTreeSet<usize>,
+}
+
+fn is_standalone_comment_node(node: Node<'_>, source: &str) -> bool {
+    let before = source
+        .get(..node.start_byte())
+        .and_then(|s| s.rsplit('\n').next())
+        .unwrap_or("");
+    let after = source
+        .get(node.end_byte()..)
+        .and_then(|s| s.split('\n').next())
+        .unwrap_or("");
+    before.chars().all(char::is_whitespace) && after.chars().all(char::is_whitespace)
 }
 
 fn evaluate_suppression(
@@ -118,7 +146,7 @@ fn evaluate_suppression(
     node: Node<'_>,
     directive: &str,
     mode: Mode,
-    waiver_by_line: &BTreeMap<usize, WaiverComment>,
+    ctx: &WaiverLineContext<'_>,
 ) {
     if mode == Mode::Agent {
         push_diag(
@@ -131,8 +159,11 @@ fn evaluate_suppression(
     }
 
     let line = start_line(node);
-    let same_line_ok = waiver_by_line.get(&line) == Some(&WaiverComment::Valid);
-    let prev_line_ok = line > 1 && waiver_by_line.get(&(line - 1)) == Some(&WaiverComment::Valid);
+    let same_line_ok = ctx.waiver_by_line.get(&line) == Some(&WaiverComment::Valid);
+    let prev_line_ok = line > 1
+        && ctx.waiver_by_line.get(&(line - 1)) == Some(&WaiverComment::Valid)
+        && ctx.standalone_waiver_lines.contains(&(line - 1))
+        && !ctx.suppressed_lines.contains(&(line - 1));
     if !same_line_ok && !prev_line_ok {
         push_diag(
             diagnostics,
