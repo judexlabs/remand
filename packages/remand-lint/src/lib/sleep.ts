@@ -1,0 +1,217 @@
+import type { EstreeNode } from "./ast.js";
+import type { ParsedProgram } from "./resolver.js";
+import {
+  collectImportDeclaration,
+  findObjectProperty,
+  getAnyPropertyKey,
+  getAnyStaticString,
+  subtreeContains,
+  type ImportBinding,
+} from "./rule-utils.js";
+
+const TIMERS_MODULE_RE = /^(?:node:)?timers(?:\/promises)?$/;
+const GLOBAL_TIMER_OBJECTS = new Set(["globalThis", "window", "self"]);
+const NETWORKIDLE_OPTION_METHODS = new Set(["goto", "reload", "waitForNavigation"]);
+
+export type SleepKind = "timer" | "playwright" | null;
+
+function getCrossAstMemberChain(node: unknown): string[] | null {
+  if (!node || typeof node !== "object") {
+    return null;
+  }
+  const rec = node as Record<string, unknown>;
+  const type = rec["type"];
+  if (
+    type === "TSAsExpression" ||
+    type === "TSSatisfiesExpression" ||
+    type === "TSNonNullExpression" ||
+    type === "TSTypeAssertion" ||
+    type === "ParenthesizedExpression" ||
+    type === "ChainExpression"
+  ) {
+    return getCrossAstMemberChain(rec["expression"]);
+  }
+  if (type === "Identifier" && typeof rec["name"] === "string") {
+    return [rec["name"]];
+  }
+  if (type !== "MemberExpression" && type !== "OptionalMemberExpression") {
+    return null;
+  }
+  const base = getCrossAstMemberChain(rec["object"]);
+  if (!base) {
+    return null;
+  }
+  const prop = rec["property"];
+  if (rec["computed"]) {
+    const key = getAnyStaticString(prop);
+    return key === null ? null : [...base, key];
+  }
+  if (prop && typeof prop === "object") {
+    const propRec = prop as Record<string, unknown>;
+    if (propRec["type"] === "Identifier" && typeof propRec["name"] === "string") {
+      return [...base, propRec["name"]];
+    }
+  }
+  return null;
+}
+
+function getCalledMethodName(callee: unknown): string | null {
+  if (!callee || typeof callee !== "object") {
+    return null;
+  }
+  const rec = callee as Record<string, unknown>;
+  if (rec["type"] !== "MemberExpression" && rec["type"] !== "OptionalMemberExpression") {
+    return null;
+  }
+  if (rec["computed"]) {
+    return getAnyStaticString(rec["property"]);
+  }
+  const prop = rec["property"] as Record<string, unknown> | undefined;
+  return prop?.["type"] === "Identifier" && typeof prop["name"] === "string" ? prop["name"] : null;
+}
+
+function hasNetworkIdleWaitUntil(arg: unknown): boolean {
+  const prop = findObjectProperty(arg, "waitUntil");
+  return prop !== null && getAnyStaticString(prop["value"]) === "networkidle";
+}
+
+/**
+ * Classify a call node as a timer-based sleep, a Playwright wall-clock wait, or null.
+ * Works across both ESLint/Oxlint ESTree and `@babel/parser` AST nodes.
+ */
+export function classifyDirectSleepCall(
+  node: EstreeNode,
+  namedImports?: ReadonlyMap<string, ImportBinding>,
+  namespaceImports?: ReadonlyMap<string, string>,
+): SleepKind {
+  if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
+    return null;
+  }
+  const callee = node["callee"];
+  const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
+  const chain = getCrossAstMemberChain(callee);
+
+  if (chain !== null) {
+    const [first, second, third] = chain;
+    if (chain.length === 1 && first === "setTimeout") {
+      return "timer";
+    }
+    if (chain.length === 2 && first !== undefined && GLOBAL_TIMER_OBJECTS.has(first) && second === "setTimeout") {
+      return "timer";
+    }
+    if (chain.length === 2 && first === "Bun" && (second === "sleep" || second === "sleepSync")) {
+      return "timer";
+    }
+    if (chain.length === 1 && first !== undefined && namedImports) {
+      const binding = namedImports.get(first);
+      if (binding && TIMERS_MODULE_RE.test(binding.source) && binding.importedName === "setTimeout") {
+        return "timer";
+      }
+    }
+    if (first !== undefined && namedImports) {
+      const binding = namedImports.get(first);
+      if (
+        binding &&
+        TIMERS_MODULE_RE.test(binding.source) &&
+        ((binding.importedName === "default" && second === "setTimeout") ||
+          (binding.importedName === "scheduler" && second === "wait"))
+      ) {
+        return "timer";
+      }
+    }
+    if (first !== undefined && namespaceImports) {
+      const source = namespaceImports.get(first);
+      if (
+        source !== undefined &&
+        TIMERS_MODULE_RE.test(source) &&
+        ((chain.length === 2 && second === "setTimeout") ||
+          (chain.length === 3 && second === "scheduler" && third === "wait"))
+      ) {
+        return "timer";
+      }
+    }
+  }
+
+  const method = getCalledMethodName(callee);
+  if (method === "waitForTimeout") {
+    return "playwright";
+  }
+  if (method === "waitForLoadState" && args.length >= 1 && getAnyStaticString(args[0]) === "networkidle") {
+    return "playwright";
+  }
+  if (method !== null && NETWORKIDLE_OPTION_METHODS.has(method)) {
+    const optsIndex = method === "goto" ? 1 : 0;
+    if (args[optsIndex] !== undefined && hasNetworkIdleWaitUntil(args[optsIndex])) {
+      return "playwright";
+    }
+  }
+  return null;
+}
+
+function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown | null {
+  if (exportName === "*") {
+    return ast.body;
+  }
+  for (const stmt of ast.body) {
+    if (stmt.type === "ExportDefaultDeclaration" && exportName === "default") {
+      return stmt.declaration;
+    }
+    if (stmt.type !== "ExportNamedDeclaration" || stmt.source) {
+      continue;
+    }
+    if (stmt.declaration) {
+      const decl = stmt.declaration;
+      if (decl.type === "FunctionDeclaration" && decl.id?.name === exportName) {
+        return decl;
+      }
+      if (decl.type === "VariableDeclaration") {
+        for (const declarator of decl.declarations) {
+          if (declarator.id.type === "Identifier" && declarator.id.name === exportName) {
+            return declarator.init ?? null;
+          }
+        }
+      }
+    }
+    for (const spec of stmt.specifiers) {
+      if (spec.type === "ExportSpecifier" && getAnyPropertyKey({ type: "Property", key: spec.exported }) === exportName) {
+        const localName = getAnyPropertyKey({ type: "Property", key: spec.local });
+        if (localName !== null) {
+          return findLocalDeclaration(ast, localName);
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function findLocalDeclaration(ast: ParsedProgram, localName: string): unknown | null {
+  for (const stmt of ast.body) {
+    if (stmt.type === "FunctionDeclaration" && stmt.id?.name === localName) {
+      return stmt;
+    }
+    if (stmt.type === "VariableDeclaration") {
+      for (const declarator of stmt.declarations) {
+        if (declarator.id.type === "Identifier" && declarator.id.name === localName) {
+          return declarator.init ?? null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Predicate for `traceExportedHelper` that detects fixed sleeps inside an exported helper.
+ */
+export function exportedHelperContainsSleep(ast: ParsedProgram, exportName: string): boolean {
+  const named = new Map<string, ImportBinding>();
+  const namespaces = new Map<string, string>();
+  for (const stmt of ast.body) {
+    collectImportDeclaration(stmt, named, namespaces);
+  }
+  const target = findExportedSubtree(ast, exportName);
+  if (target === null) {
+    return false;
+  }
+  return subtreeContains(target, (node) => classifyDirectSleepCall(node, named, namespaces) !== null);
+}
