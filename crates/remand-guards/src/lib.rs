@@ -6,6 +6,13 @@ mod errors;
 mod errors_py_go;
 pub mod language;
 mod parser;
+mod tests_guard;
+mod tests_guard_go;
+mod tests_guard_js;
+mod tests_guard_js_expr;
+mod tests_guard_py;
+mod tests_guard_rust;
+mod tests_guard_rust_tokens;
 mod waivers;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -139,6 +146,14 @@ pub fn run_guards(
         }
     }
 
+    output
+        .diagnostics
+        .extend(tests_guard::check_assertion_erosion(
+            diff,
+            &exclude_set,
+            opts.mode,
+        )?);
+
     if !rust_unwrap.is_empty() {
         output
             .ratchet_counts
@@ -207,6 +222,21 @@ fn run_file_guards(
         diagnostics.extend(err_out.diagnostics);
         rust_unwrap_count = err_out.rust_unwrap_count;
         ts_any_count = err_out.ts_any_count;
+    }
+
+    if !is_generated && (is_test || job.lang == GuardLang::Rust) {
+        diagnostics.extend(tests_guard::check_file_tests(
+            root,
+            &tests_guard::TestCheckContext {
+                source: &job.content,
+                file: &job.path,
+                lang: job.lang,
+                is_test_file: is_test,
+                in_diff: job.in_diff,
+                added_lines: &job.added_lines,
+                suppress_ts_rules: &opts.suppress_ts_rules,
+            },
+        ));
     }
 
     let check_cmt = match config.guards.contract_comments {
