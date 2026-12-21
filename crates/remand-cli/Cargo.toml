@@ -1,0 +1,19 @@
+[package]
+name = "remand-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "remand"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+remand-adapters = { path = "../remand-adapters" }
+remand-core = { path = "../remand-core" }
+remand-guards = { path = "../remand-guards" }
