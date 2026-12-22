@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-const RAW_CATALOG: &str = include_str!("../../../catalog/rules.json");
+const RAW_CATALOG: &str = include_str!("../catalog/rules.json");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

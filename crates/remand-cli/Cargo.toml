@@ -1,10 +1,15 @@
 [package]
 name = "remand-cli"
+description = "Agent-first verification gate CLI and read-only MCP server wrapping native linters, formatters, and test runners."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+exclude = ["tests/plugin_manifests.rs"]
 
 [[bin]]
 name = "remand"
@@ -15,9 +20,9 @@ workspace = true
 
 [dependencies]
 clap = { workspace = true }
-remand-adapters = { path = "../remand-adapters" }
-remand-core = { path = "../remand-core" }
-remand-guards = { path = "../remand-guards" }
+remand-adapters.workspace = true
+remand-core.workspace = true
+remand-guards.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

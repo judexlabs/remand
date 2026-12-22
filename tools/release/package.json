@@ -1,0 +1,17 @@
+{
+  "name": "@judexlabs/release-tool",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "judex-release": "./src/cli.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vp test --run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^6.0.3"
+  }
+}

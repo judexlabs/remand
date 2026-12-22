@@ -1,0 +1,51 @@
+[changelog]
+header = """
+# Changelog
+
+All notable changes to this package will be documented in this file.
+
+"""
+body = """
+{% if version %}\
+    {% set semver = version | split(pat="@") | last %}\
+    {% if previous.version %}\
+        ## [{{ semver }}](https://github.com/judexlabs/remand/compare/{{ previous.version }}...{{ version }}) - {{ timestamp | date(format="%Y-%m-%d") }}
+    {% else %}\
+        ## [{{ semver }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+    {% endif %}\
+{% else %}\
+    ## [Unreleased]
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}
+    ### {{ group | striptags | trim | upper_first }}
+    {% for commit in commits %}
+        - {% if commit.breaking %}**[BREAKING]** {% endif %}{% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/judexlabs/remand/commit/{{ commit.id }}))
+    {%- endfor %}
+{% endfor %}\n
+"""
+footer = ""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+protect_breaking_commits = true
+split_commits = false
+commit_parsers = [
+  { message = "^feat(?:[!(:])", group = "Features" },
+  { message = "^fix(?:[!(:])", group = "Bug Fixes" },
+  { message = "^perf(?:[!(:])", group = "Performance" },
+  { message = "^refactor(?:[!(:])", group = "Refactoring" },
+  { message = "^docs(?:[!(:])", group = "Documentation" },
+  { message = "^chore\\(deps\\)(?:[!:])", group = "Dependencies" },
+  { message = "^chore\\(release\\)(?:[!:])", skip = true, group = "Breaking Changes" },
+  { message = "^chore(?:[!(:])", skip = true, group = "Breaking Changes" },
+  { message = "^ci(?:[!(:])", skip = true, group = "Breaking Changes" },
+  { message = "^test(?:[!(:])", skip = true, group = "Breaking Changes" },
+  { message = "^style(?:[!(:])", skip = true, group = "Breaking Changes" },
+  { message = "^build(?:[!(:])", skip = true, group = "Breaking Changes" },
+  { message = "^revert(?:[!(:])", skip = true, group = "Breaking Changes" },
+]
+filter_commits = true
+topo_order = false
+sort_commits = "newest"

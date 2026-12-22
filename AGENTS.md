@@ -6,7 +6,7 @@
 
 ## Repository Layout
 
-- `catalog/rules.json` — single source of truth for all `RMD-*` rule IDs, domains, actions, and `Why / Fix / Do NOT` metadata.
+- `catalog/rules.json` — single source of truth for all `RMD-*` rule IDs, domains, actions, and `Why / Fix / Do NOT` metadata (mirrored byte-identically to `crates/remand-core/catalog/rules.json` for cross-platform `cargo package` builds; enforced by tests).
 - `crates/remand-core` — config parsing, rule catalog, diff/BLAKE3 tree hashing, governance locks, evidence receipts, entropy ratchets, and Compact/JSON/SARIF renderers.
 - `crates/remand-guards` — Tree-sitter AST guards for JS/TS, Rust, Python, and Go (suppressions, test integrity, sleeps/retries, silent errors, contract comments, entropy counts).
 - `crates/remand-adapters` — native toolchain adapters (`vp`/Oxlint/ESLint, Clippy/rustfmt, Ruff, golangci-lint/gofmt) with fail-closed missing-tool handling.
@@ -14,6 +14,8 @@
 - `packages/remand-lint` (`@judexlabs/remand-lint`) — 15 Oxlint/ESLint v9+ rules and dual presets (`recommended`, `strict`, `layout`, `all`).
 - `plugins/remand` — multi-harness agent plugin manifests, skill, and concise end-user rules.
   - Note: `plugins/remand/rules/AGENTS.md` is the **end-user plugin rule**, not this contributor guide.
+- `tools/release` (`@judexlabs/release-tool`) — zero-runtime-dependency `judex-release` CLI, `git-cliff` changelog integration (`cliff.toml`), tag/manifest verification, and release-note extraction.
+- `scripts/install.sh` — POSIX shell installer for `remand@*` GitHub Release archives with mandatory SHA-256 verification.
 
 ## Public Hygiene & Security Boundaries
 
@@ -39,3 +41,35 @@ cargo run --bin remand -- check --mode agent --require-evidence
 
 - Always build `@judexlabs/remand-lint` before running `vp lint` or `remand check`, because presets load the built bundle (`dist/index.js`).
 - Do not add inline suppressions or `WAIVER(...)` comments in `--mode agent`.
+
+### Release & Changelog
+
+Two targets are versioned and tagged independently using `tools/release` (`judex-release`) and `git-cliff` (`cliff.toml`):
+
+- `cli` (`remand@<semver>`) — updates root `Cargo.toml` (`[workspace.package]` + internal `[workspace.dependencies]`), `Cargo.lock`, all 7 version fields across the 5 `plugins/remand` and marketplace JSON files, and root `CHANGELOG.md`.
+- `lint` (`@judexlabs/remand-lint@<semver>`) — updates `packages/remand-lint/package.json` and `packages/remand-lint/CHANGELOG.md`.
+
+```bash
+pnpm release cli --dry-run
+pnpm release lint --dry-run
+pnpm release cli [--with-lint] [patch|minor|major|prepatch|preminor|premajor|<semver>] [--preid <id>]
+pnpm release lint [patch|minor|major|prepatch|preminor|premajor|<semver>] [--preid <id>]
+```
+
+- Pass `--allow-empty --note "<reason>"` only when cutting a release with no visible Conventional Commits.
+- Pushing tags (`git push origin release --follow-tags`) triggers `.github/workflows/release.yml`:
+  - `@judexlabs/remand-lint@*`: verifies tag/changelog, builds/tests/lints, idempotently publishes to npm via Trusted Publishing (OIDC, no `NPM_TOKEN`), and creates or updates its GitHub Release (`--latest=false`).
+  - `remand@*`: verifies tag/manifests/catalog parity/changelog, idempotently publishes pending crates to crates.io in topological order (`remand-core` -> `remand-guards` -> `remand-adapters` -> `remand-cli`) via `rust-lang/crates-io-auth-action@v1` (OIDC, no long-lived `CARGO_REGISTRY_TOKEN`), builds 5-platform release archives (`aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`), and creates or updates the `--latest` GitHub Release (for stable tags) with `SHA256SUMS.txt` and `install.sh`.
+- **First-time `0.1.0` OIDC bootstrap** (both npm and crates.io require packages/crates to exist before configuring Trusted Publishing):
+  1. Run `pnpm release cli 0.1.0` and `pnpm release lint 0.1.0` on `release` (or `pnpm release cli 0.1.0 --with-lint`).
+  2. Publish once locally:
+     - npm: `pnpm --filter @judexlabs/remand-lint publish --access public`
+     - crates.io (after `cargo login`), in topological order:
+       - `cargo publish -p remand-core`
+       - `cargo publish -p remand-guards`
+       - `cargo publish -p remand-adapters`
+       - `cargo publish -p remand-cli`
+  3. Configure Trusted Publishers:
+     - npmjs.com (`@judexlabs/remand-lint`): GitHub Actions, owner `judexlabs`, repository `remand`, workflow `release.yml`, blank environment.
+     - crates.io (`remand-core`, `remand-guards`, `remand-adapters`, `remand-cli`): GitHub Actions, owner `judexlabs`, repository `remand`, workflow `release.yml`, blank environment.
+  4. Run `git push origin release --follow-tags`; `release.yml` detects all `0.1.0` packages/crates are already live, skips registry uploads, builds the 5-platform binaries, and publishes both GitHub Releases.

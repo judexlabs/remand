@@ -3,13 +3,16 @@
   "private": true,
   "scripts": {
     "build": "pnpm --filter @judexlabs/remand-lint build",
-    "test": "pnpm --filter @judexlabs/remand-lint test",
-    "typecheck": "pnpm --filter @judexlabs/remand-lint typecheck",
+    "test": "pnpm --filter @judexlabs/remand-lint test && pnpm --filter @judexlabs/release-tool test",
+    "typecheck": "pnpm --filter @judexlabs/remand-lint typecheck && pnpm --filter @judexlabs/release-tool typecheck",
     "lint": "vp lint",
-    "fmt": "vp fmt"
+    "fmt": "vp fmt",
+    "release": "judex-release"
   },
   "devDependencies": {
+    "@judexlabs/release-tool": "workspace:*",
     "@judexlabs/remand-lint": "workspace:*",
+    "git-cliff": "^2.14.2",
     "vite-plus": "^1.11.1"
   },
   "engines": {

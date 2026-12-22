@@ -23,6 +23,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: cargo package -p remand-core --locked
 
   node-and-self-dogfood:
     name: Lint Package & Remand Self-Check
@@ -42,8 +43,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @judexlabs/remand-lint build
-      - run: pnpm --filter @judexlabs/remand-lint typecheck
-      - run: pnpm --filter @judexlabs/remand-lint test
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: sh -n scripts/install.sh
       - run: pnpm exec vp lint
       - run: cargo run --bin remand -- test
       - name: Run Remand self-check

@@ -13,6 +13,9 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/judexlabs/remand"
+readme = "README.md"
+keywords = ["linter", "verification", "mcp", "ai-agent", "quality-gate"]
+categories = ["development-tools", "command-line-utilities"]
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
@@ -23,6 +26,9 @@ dbg_macro = "deny"
 let_underscore_must_use = "deny"
 
 [workspace.dependencies]
+remand-core = { version = "0.1.0", path = "crates/remand-core" }
+remand-guards = { version = "0.1.0", path = "crates/remand-guards" }
+remand-adapters = { version = "0.1.0", path = "crates/remand-adapters" }
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 globset = "0.4"

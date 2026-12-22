@@ -69,9 +69,29 @@ When `--mode agent` sees `[ESCALATE_TO_HUMAN]` (exit `2`), the agent must stop i
 
 ## 60-Second Quickstart
 
-### 1. Build & Install `remand` from Source
+### 1. Install `remand` (and Optional `@judexlabs/remand-lint`)
 
-Prerequisites: Rust `>= 1.88` (for `cargo`), Node.js `>= 22.18.0`, and `pnpm` (for `@judexlabs/remand-lint`).
+**Prebuilt binary (macOS & Linux):**
+
+```bash
+curl -fsSL https://github.com/judexlabs/remand/releases/latest/download/install.sh | sh
+```
+
+Windows `x86_64` archives (`.zip`) and `SHA256SUMS.txt` are attached to each `remand@*` [GitHub Release](https://github.com/judexlabs/remand/releases). Set `REMAND_VERSION` or `REMAND_INSTALL_DIR` to customize the installer.
+
+**From crates.io (Rust `>= 1.88`):**
+
+```bash
+cargo install remand-cli
+```
+
+**JS/TS deep lint rules (Oxlint / Vite+ / ESLint v9+):**
+
+```bash
+pnpm add -D @judexlabs/remand-lint
+```
+
+**From source:**
 
 ```bash
 git clone https://github.com/judexlabs/remand.git
@@ -121,7 +141,7 @@ The plugin connects to `remand mcp`, a read-only stdio JSON-RPC 2.0 server expos
 
 ## Roadmap
 
-- Published binaries, crates.io release for `remand-cli`, and npm release for `@judexlabs/remand-lint`.
+- Homebrew, Scoop, and Winget packaging built on top of the GitHub Releases pipeline.
 - Expanded multi-package monorepo selective test execution and receipt caching.
 - Deeper cross-file AST guards for Rust, Python, and Go (matching `@judexlabs/remand-lint` helper tracing).
 - Custom org rule packs layered on top of `catalog/rules.json`.

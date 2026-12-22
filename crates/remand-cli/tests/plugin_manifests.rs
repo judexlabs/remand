@@ -3,7 +3,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-const EXPECTED_VERSION: &str = "0.1.0";
+const EXPECTED_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXPECTED_NAME: &str = "remand";
 const EXPECTED_LICENSE: &str = "MIT";
 const EXPECTED_REPO: &str = "https://github.com/judexlabs/remand";
@@ -148,6 +148,23 @@ fn plugin_and_marketplace_manifests_match_contract() {
             "SKILL.md must mention `{required}`"
         );
     }
+}
+
+#[test]
+fn catalog_copy_matches_canonical_rules_json() {
+    let root = repo_root();
+    let canonical = match std::fs::read(root.join("catalog/rules.json")) {
+        Ok(bytes) => bytes,
+        Err(err) => panic!("failed to read catalog/rules.json: {err}"),
+    };
+    let mirror = match std::fs::read(root.join("crates/remand-core/catalog/rules.json")) {
+        Ok(bytes) => bytes,
+        Err(err) => panic!("failed to read crates/remand-core/catalog/rules.json: {err}"),
+    };
+    assert_eq!(
+        canonical, mirror,
+        "crates/remand-core/catalog/rules.json must be byte-identical to catalog/rules.json"
+    );
 }
 
 #[test]

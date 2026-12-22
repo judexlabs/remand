@@ -2,10 +2,31 @@
   "name": "@judexlabs/remand-lint",
   "version": "0.1.0",
   "description": "Zero-compromise honesty, test-integrity, type-safety, and layout lint rules for Oxlint and ESLint v9+.",
+  "keywords": [
+    "ai-agent",
+    "eslint",
+    "lint",
+    "oxlint",
+    "remand",
+    "testing",
+    "vite-plus"
+  ],
+  "homepage": "https://github.com/judexlabs/remand",
+  "bugs": {
+    "url": "https://github.com/judexlabs/remand/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/judexlabs/remand.git",
+    "directory": "packages/remand-lint"
+  },
   "files": [
     "dist",
-    "configs"
+    "configs",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md"
   ],
   "type": "module",
   "exports": {
@@ -28,6 +49,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "prepack": "pnpm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

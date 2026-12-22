@@ -1,0 +1,438 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "remand@*"
+      - "@judexlabs/remand-lint@*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish-lint:
+    if: startsWith(github.ref_name, '@judexlabs/remand-lint@')
+    name: Publish @judexlabs/remand-lint (npm OIDC)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      package_name: ${{ steps.verify.outputs.package_name }}
+      version: ${{ steps.verify.outputs.version }}
+      is_prerelease: ${{ steps.verify.outputs.is_prerelease }}
+      dist_tag: ${{ steps.verify.outputs.dist_tag }}
+      is_latest_release: ${{ steps.verify.outputs.is_latest_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify release tag and changelog
+        id: verify
+        env:
+          TAG: ${{ github.ref_name }}
+        run: pnpm exec judex-release verify-tag --tag "${TAG}" --github-output "${GITHUB_OUTPUT}"
+
+      - name: Build, typecheck, test, and lint
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm test
+          pnpm exec vp lint
+
+      - name: Check whether version is already published on npm
+        id: check_published
+        env:
+          PKG_NAME: ${{ steps.verify.outputs.package_name }}
+          VERSION: ${{ steps.verify.outputs.version }}
+        run: |
+          STDERR_FILE="$(mktemp)"
+          trap 'rm -f "${STDERR_FILE}"' EXIT
+          set +e
+          PUBLISHED_VERSION="$(npm view "${PKG_NAME}@${VERSION}" version 2>"${STDERR_FILE}")"
+          STATUS=$?
+          set -e
+          if [ "${STATUS}" -eq 0 ] && [ "${PUBLISHED_VERSION}" = "${VERSION}" ]; then
+            echo "already_published=true" >> "${GITHUB_OUTPUT}"
+            echo "Package ${PKG_NAME}@${VERSION} is already published on npm; skipping publish."
+            exit 0
+          fi
+          if [ "${STATUS}" -eq 0 ]; then
+            echo "Unexpected version output from npm view for ${PKG_NAME}@${VERSION}: ${PUBLISHED_VERSION}" >&2
+            cat "${STDERR_FILE}" >&2
+            exit 1
+          fi
+          if grep -qE 'E404|404 Not Found|is not in this registry' "${STDERR_FILE}"; then
+            echo "already_published=false" >> "${GITHUB_OUTPUT}"
+            echo "Package ${PKG_NAME}@${VERSION} is not yet published on npm."
+            exit 0
+          fi
+          echo "Failed to query npm registry for ${PKG_NAME}@${VERSION}:" >&2
+          cat "${STDERR_FILE}" >&2
+          exit "${STATUS}"
+
+      - name: Publish package with npm Trusted Publishing (OIDC)
+        if: steps.check_published.outputs.already_published == 'false'
+        env:
+          NODE_AUTH_TOKEN: ""
+          PKG_NAME: ${{ steps.verify.outputs.package_name }}
+          DIST_TAG: ${{ steps.verify.outputs.dist_tag }}
+        run: |
+          PUBLISH_ARGS=(--filter "${PKG_NAME}" publish --access public --no-git-checks)
+          if [ "${DIST_TAG}" != "latest" ]; then
+            PUBLISH_ARGS+=(--tag "${DIST_TAG}")
+          fi
+          pnpm "${PUBLISH_ARGS[@]}"
+
+  github-release-lint:
+    needs: publish-lint
+    if: startsWith(github.ref_name, '@judexlabs/remand-lint@')
+    name: GitHub Release (@judexlabs/remand-lint)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node tools/release/src/cli.ts notes --tag "${TAG}" --output /tmp/release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          IS_PRERELEASE: ${{ needs.publish-lint.outputs.is_prerelease }}
+          NOTES_FILE: /tmp/release-notes.md
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            if [ "${IS_PRERELEASE}" = "true" ]; then
+              gh release edit "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease=true --latest=false
+            else
+              gh release edit "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease=false --latest=false
+            fi
+          elif [ "${IS_PRERELEASE}" = "true" ]; then
+            gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease --latest=false
+          else
+            gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest=false
+          fi
+
+  verify-cli:
+    if: startsWith(github.ref_name, 'remand@')
+    name: Verify Remand CLI Tag & Rust Workspace
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      package_name: ${{ steps.verify.outputs.package_name }}
+      version: ${{ steps.verify.outputs.version }}
+      is_prerelease: ${{ steps.verify.outputs.is_prerelease }}
+      is_latest_release: ${{ steps.verify.outputs.is_latest_release }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Verify release tag, manifests, catalog parity, and changelog
+        id: verify
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node tools/release/src/cli.ts verify-tag --tag "${TAG}" --github-output "${GITHUB_OUTPUT}"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust fmt, clippy, and test suite
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+  publish-crates:
+    needs: verify-cli
+    if: startsWith(github.ref_name, 'remand@')
+    name: Publish Crates (crates.io OIDC)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check which crates still need publishing on crates.io
+        id: check_published
+        env:
+          VERSION: ${{ needs.verify-cli.outputs.version }}
+        run: |
+          USER_AGENT="judexlabs-remand-release/${VERSION} (https://github.com/judexlabs/remand)"
+          PENDING=""
+          for CRATE in remand-core remand-guards remand-adapters remand-cli; do
+            HTTP_CODE="$(curl -sS -o /dev/null -w '%{http_code}' -A "${USER_AGENT}" "https://crates.io/api/v1/crates/${CRATE}/${VERSION}")"
+            if [ "${HTTP_CODE}" = "200" ]; then
+              echo "${CRATE}@${VERSION} is already published on crates.io; skipping."
+            elif [ "${HTTP_CODE}" = "404" ]; then
+              echo "${CRATE}@${VERSION} is pending publish."
+              if [ -z "${PENDING}" ]; then
+                PENDING="${CRATE}"
+              else
+                PENDING="${PENDING} ${CRATE}"
+              fi
+            else
+              echo "Unexpected HTTP status ${HTTP_CODE} querying crates.io for ${CRATE}@${VERSION}." >&2
+              exit 1
+            fi
+          done
+          echo "pending_crates=${PENDING}" >> "${GITHUB_OUTPUT}"
+          if [ -n "${PENDING}" ]; then
+            echo "has_pending=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "has_pending=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Authenticate with crates.io via Trusted Publishing (OIDC)
+        if: steps.check_published.outputs.has_pending == 'true'
+        id: crates_auth
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish pending crates in topological order
+        if: steps.check_published.outputs.has_pending == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_auth.outputs.token }}
+          VERSION: ${{ needs.verify-cli.outputs.version }}
+          PENDING_CRATES: ${{ steps.check_published.outputs.pending_crates }}
+        run: |
+          USER_AGENT="judexlabs-remand-release/${VERSION} (https://github.com/judexlabs/remand)"
+          for CRATE in ${PENDING_CRATES}; do
+            echo "Publishing ${CRATE}@${VERSION}..."
+            cargo publish -p "${CRATE}"
+            if [ "${CRATE}" != "remand-cli" ]; then
+              echo "Waiting for ${CRATE}@${VERSION} to propagate in crates.io sparse index..."
+              READY=0
+              for ATTEMPT in $(seq 1 24); do
+                if curl -fsSL -A "${USER_AGENT}" "https://index.crates.io/re/ma/${CRATE}" 2>/dev/null | grep -qF "\"vers\":\"${VERSION}\""; then
+                  READY=1
+                  echo "${CRATE}@${VERSION} is live in crates.io sparse index (attempt ${ATTEMPT})."
+                  break
+                fi
+                sleep 5
+              done
+              if [ "${READY}" -ne 1 ]; then
+                echo "Timed out waiting for ${CRATE}@${VERSION} to become visible on crates.io." >&2
+                exit 1
+              fi
+            fi
+          done
+
+  build-binaries:
+    needs: verify-cli
+    if: startsWith(github.ref_name, 'remand@')
+    name: Build Binary (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+            ext: tar.gz
+            bin: remand
+            native_verify: true
+          - target: x86_64-apple-darwin
+            os: macos-15
+            ext: tar.gz
+            bin: remand
+            native_verify: false
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+            ext: tar.gz
+            bin: remand
+            native_verify: true
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            ext: tar.gz
+            bin: remand
+            native_verify: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: zip
+            bin: remand.exe
+            native_verify: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --locked --bin remand --target ${{ matrix.target }}
+
+      - name: Package archive (Unix)
+        if: runner.os != 'Windows'
+        env:
+          VERSION: ${{ needs.verify-cli.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin }}
+          NATIVE_VERIFY: ${{ matrix.native_verify }}
+        run: |
+          BIN_PATH="target/${TARGET}/release/${BIN_NAME}"
+          if [ "${NATIVE_VERIFY}" = "true" ]; then
+            OUT="$("${BIN_PATH}" --version)"
+            echo "Verified binary version: ${OUT}"
+            case "${OUT}" in
+              *"${VERSION}"*) ;;
+              *)
+                echo "Binary version mismatch: expected ${VERSION}, got ${OUT}" >&2
+                exit 1
+                ;;
+            esac
+          fi
+          ARCHIVE_DIR="remand-${VERSION}-${TARGET}"
+          mkdir -p "dist-release/${ARCHIVE_DIR}"
+          cp "${BIN_PATH}" LICENSE README.md "dist-release/${ARCHIVE_DIR}/"
+          chmod +x "dist-release/${ARCHIVE_DIR}/${BIN_NAME}"
+          tar -czf "dist-release/${ARCHIVE_DIR}.tar.gz" -C dist-release "${ARCHIVE_DIR}"
+          rm -rf "dist-release/${ARCHIVE_DIR}"
+
+      - name: Package archive (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.verify-cli.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin }}
+          NATIVE_VERIFY: ${{ matrix.native_verify }}
+        run: |
+          $binPath = "target/${env:TARGET}/release/${env:BIN_NAME}"
+          if ($env:NATIVE_VERIFY -eq "true") {
+            $out = & $binPath --version
+            Write-Host "Verified binary version: $out"
+            if ($out -notlike "*${env:VERSION}*") {
+              throw "Binary version mismatch: expected ${env:VERSION}, got $out"
+            }
+          }
+          $archiveDir = "remand-${env:VERSION}-${env:TARGET}"
+          New-Item -ItemType Directory -Force -Path "dist-release/$archiveDir" | Out-Null
+          Copy-Item $binPath, "LICENSE", "README.md" -Destination "dist-release/$archiveDir"
+          Compress-Archive -Path "dist-release/$archiveDir" -DestinationPath "dist-release/${archiveDir}.zip" -Force
+          Remove-Item -Recurse -Force "dist-release/$archiveDir"
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: remand-binary-${{ matrix.target }}
+          path: dist-release/remand-${{ needs.verify-cli.outputs.version }}-${{ matrix.target }}.${{ matrix.ext }}
+          if-no-files-found: error
+
+  github-release-cli:
+    needs: [verify-cli, publish-crates, build-binaries]
+    if: startsWith(github.ref_name, 'remand@')
+    name: GitHub Release (remand CLI)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Download binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: remand-binary-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Copy installer and generate SHA256SUMS.txt
+        run: |
+          cp scripts/install.sh release-assets/install.sh
+          chmod +x release-assets/install.sh
+          (
+            cd release-assets
+            LC_ALL=C ls -1 remand-*.tar.gz remand-*.zip | xargs sha256sum > SHA256SUMS.txt
+          )
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node tools/release/src/cli.ts notes --tag "${TAG}" --output /tmp/release-notes.md
+
+      - name: Create or update GitHub Release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          IS_PRERELEASE: ${{ needs.verify-cli.outputs.is_prerelease }}
+          IS_LATEST_RELEASE: ${{ needs.verify-cli.outputs.is_latest_release }}
+          NOTES_FILE: /tmp/release-notes.md
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            if [ "${IS_PRERELEASE}" = "true" ]; then
+              gh release edit "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease=true --latest=false
+            elif [ "${IS_LATEST_RELEASE}" = "true" ]; then
+              gh release edit "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease=false --latest=true
+            else
+              gh release edit "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease=false --latest=false
+            fi
+          elif [ "${IS_PRERELEASE}" = "true" ]; then
+            gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --prerelease --latest=false
+          elif [ "${IS_LATEST_RELEASE}" = "true" ]; then
+            gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest
+          else
+            gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest=false
+          fi
+          gh release upload "${TAG}" release-assets/* --clobber
