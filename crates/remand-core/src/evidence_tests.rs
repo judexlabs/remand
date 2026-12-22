@@ -374,7 +374,6 @@ fn skipped_ratchet_prefers_qualified_key_and_avoids_nested_double_counting() {
     write_receipt(dir.path(), &cfg, &receipt_two_skipped)
         .unwrap_or_else(|err| panic!("write_receipt: {err}"));
 
-    // Qualified key lower than unqualified key must win (1 < 2 -> RMD-EVD-003).
     cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 3);
     cfg.ratchet
         .skipped_tests
@@ -386,7 +385,6 @@ fn skipped_ratchet_prefers_qualified_key_and_avoids_nested_double_counting() {
         .unwrap_or_else(|err| panic!("verify_evidence qualified lower: {err}"));
     assert_eq!(rule_ids(&qualified_lower), vec!["RMD-EVD-003"]);
 
-    // Qualified key higher than unqualified key must win (2 >= 2 -> pass).
     cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 0);
     cfg.ratchet
         .skipped_tests
@@ -395,7 +393,6 @@ fn skipped_ratchet_prefers_qualified_key_and_avoids_nested_double_counting() {
         .unwrap_or_else(|err| panic!("verify_evidence qualified higher: {err}"));
     assert!(qualified_higher.is_empty());
 
-    // Other-language qualified key must be ignored so unqualified key applies (1 < 2 -> RMD-EVD-003).
     cfg.ratchet.skipped_tests.clear();
     cfg.ratchet.skipped_tests.insert("crates/lib".to_owned(), 1);
     cfg.ratchet
@@ -405,7 +402,7 @@ fn skipped_ratchet_prefers_qualified_key_and_avoids_nested_double_counting() {
         .unwrap_or_else(|err| panic!("verify_evidence other lang: {err}"));
     assert_eq!(rule_ids(&other_lang_ignored), vec!["RMD-EVD-003"]);
 
-    // For repo-wide scope `.`, nested child keys must not double-count (`crates/lib`: 2 + `crates/lib/src/a.rs`: 1 => 2, not 3).
+    // INVARIANT: Repo-wide scope '.' must not double-count nested child keys.
     let root_receipt_three = TestReceipt {
         schema_version: RECEIPT_SCHEMA_VERSION,
         tree_hash: hash.clone(),

@@ -103,8 +103,7 @@ pub(crate) fn check_assertion_erosion(
     exclude_set: &GlobSet,
     mode: Mode,
 ) -> Result<Vec<Diagnostic>, GuardError> {
-    // WHY: Bucket deltas per language family so adding tests in one language cannot mask deleted
-    // assertions in another, while keeping same-language refactors/moves passing.
+    // WHY: Bucket deltas per language family so another language cannot mask deleted assertions while same-language moves pass.
     let mut by_family: BTreeMap<LangFamily, FamilyDelta> = BTreeMap::new();
 
     for changed in &diff.files {

@@ -154,8 +154,7 @@ pub fn run_guards(
             opts.mode,
         )?);
 
-    // WHY: Always emit `rust_unwrap` and `ts_any` on full workspace scans so removing the last
-    // occurrence in a repo still yields an observed 0 and triggers RMD-RAT-002 cleanup.
+    // WHY: Always emit rust_unwrap and ts_any on full scans so removing the last occurrence yields 0 for RMD-RAT-002.
     if !opts.fast_diff_only || !rust_unwrap.is_empty() {
         output
             .ratchet_counts

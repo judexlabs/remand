@@ -9,9 +9,9 @@ use remand_core::evidence::ScopeReceipt;
 use serde::Deserialize;
 
 use crate::process::{
-    ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack,
-    format_diagnostic, missing_tool_diagnostic, normalize_diag_path, run_spec,
-    tool_crash_diagnostic,
+    AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
+    changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
+    run_spec, tool_crash_diagnostic,
 };
 use crate::{AdapterCheckOutput, AdapterError, DetectedStack, LanguageAdapter};
 
@@ -361,18 +361,19 @@ pub fn parse_clippy_json(
             })
             .unwrap_or_else(|| "Fix the reported Rust compiler or clippy diagnostic.".to_owned());
 
-        let mut diag = adapter_diagnostic(
+        let mut diag = adapter_diagnostic(AdapterDiagnosticInput {
             rule_id,
-            Domain::Correctness,
+            domain: Domain::Correctness,
             file,
-            line_no,
-            col_no,
-            msg.message,
-            "Rust compiler and clippy diagnostics enforce correctness and safety guarantees.",
+            line: line_no,
+            col: col_no,
+            summary: msg.message,
+            why: "Rust compiler and clippy diagnostics enforce correctness and safety guarantees."
+                .to_owned(),
             fix,
-            "Add `#[allow(...)]` attributes to silence the diagnostic.",
-            "cargo clippy",
-        );
+            do_not: "Add `#[allow(...)]` attributes to silence the diagnostic.".to_owned(),
+            engine: "cargo clippy".to_owned(),
+        });
         diag.end_line = end_line;
         diag.end_col = end_col;
         diags.push(diag);

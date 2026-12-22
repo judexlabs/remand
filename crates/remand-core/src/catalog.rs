@@ -140,24 +140,12 @@ mod tests {
         );
 
         let mut seen_ids = HashSet::new();
-        let mut seen_lint_rules = HashSet::new();
         for rule in catalog.all() {
             assert!(
                 seen_ids.insert(rule.id.as_str()),
                 "duplicate rule id {}",
                 rule.id
             );
-            if let Some(lint_rule) = rule.lint_rule.as_deref() {
-                assert!(
-                    seen_lint_rules.insert(lint_rule),
-                    "duplicate lint_rule {}",
-                    lint_rule
-                );
-                assert_eq!(
-                    catalog.by_lint_rule(lint_rule).map(|r| r.id.as_str()),
-                    Some(rule.id.as_str())
-                );
-            }
             assert!(
                 !rule.summary.trim().is_empty(),
                 "missing summary for {}",
@@ -179,6 +167,24 @@ mod tests {
                 );
             }
         }
+
+        let mut seen_lint_rules = HashSet::new();
+        for (rule, lint_rule) in catalog
+            .all()
+            .iter()
+            .filter_map(|rule| rule.lint_rule.as_deref().map(|lint| (rule, lint)))
+        {
+            assert!(
+                seen_lint_rules.insert(lint_rule),
+                "duplicate lint_rule {}",
+                lint_rule
+            );
+            assert_eq!(
+                catalog.by_lint_rule(lint_rule).map(|r| r.id.as_str()),
+                Some(rule.id.as_str())
+            );
+        }
+        assert!(!seen_lint_rules.is_empty());
 
         let superseded = catalog.superseded_by_active_lint();
         assert!(superseded.contains("RMD-TST-004"));

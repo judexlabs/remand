@@ -104,8 +104,7 @@ pub fn evaluate_entropy_and_ratchets(
     let mut metrics = Vec::new();
     let mut diagnostics = Vec::new();
     for &table in ALL_TABLES {
-        // WHY: Skip unobserved tables (such as `legacy_waivers` or `skipped_tests`) so missing
-        // telemetry is never coerced to 0 and falsely flagged as RMD-RAT-002 or deleted on sync.
+        // WHY: Skip unobserved tables so missing telemetry is never coerced to 0, flagged as RMD-RAT-002, or deleted on sync.
         let Some(counts) = observed.get(table) else {
             continue;
         };

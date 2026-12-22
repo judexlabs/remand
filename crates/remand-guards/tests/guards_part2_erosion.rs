@@ -164,7 +164,6 @@ test('padding', () => {
         move_out.diagnostics
     );
 
-    // Cross-language rename from .ts to .py cannot bypass RMD-TST-002 for JS/TS.
     let cross_rename = DiffSnapshot {
         repo_root: dir.path().to_path_buf(),
         base_ref: Some("HEAD".to_owned()),

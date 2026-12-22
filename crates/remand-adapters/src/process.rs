@@ -133,39 +133,37 @@ pub fn missing_tool_diagnostic(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn adapter_diagnostic(
-    rule_id: impl Into<String>,
-    domain: Domain,
-    file: impl Into<String>,
-    line: usize,
-    col: usize,
-    summary: impl Into<String>,
-    why: impl Into<String>,
-    fix: impl Into<String>,
-    do_not: impl Into<String>,
-    engine: impl Into<String>,
-) -> Diagnostic {
-    let rule_id = rule_id.into();
-    let file = file.into();
-    let line = line.max(1);
-    let col = col.max(1);
-    let summary = summary.into();
-    let fingerprint = compute_fingerprint(&rule_id, &file, line, &summary);
+pub struct AdapterDiagnosticInput {
+    pub rule_id: String,
+    pub domain: Domain,
+    pub file: String,
+    pub line: usize,
+    pub col: usize,
+    pub summary: String,
+    pub why: String,
+    pub fix: String,
+    pub do_not: String,
+    pub engine: String,
+}
+
+pub fn adapter_diagnostic(input: AdapterDiagnosticInput) -> Diagnostic {
+    let line = input.line.max(1);
+    let col = input.col.max(1);
+    let fingerprint = compute_fingerprint(&input.rule_id, &input.file, line, &input.summary);
     Diagnostic {
-        rule_id,
-        domain,
+        rule_id: input.rule_id,
+        domain: input.domain,
         action: AgentAction::Fix,
-        file,
+        file: input.file,
         line,
         col,
         end_line: None,
         end_col: None,
-        summary,
-        why: why.into(),
-        fix: fix.into(),
-        do_not: do_not.into(),
-        engine: engine.into(),
+        summary: input.summary,
+        why: input.why,
+        fix: input.fix,
+        do_not: input.do_not,
+        engine: input.engine,
         fingerprint,
     }
 }
@@ -185,37 +183,40 @@ pub fn tool_crash_diagnostic(
     } else {
         "no output captured".to_owned()
     };
-    adapter_diagnostic(
-        format!("adapter/{tool}/crash"),
-        Domain::Integrity,
-        scope,
-        1,
-        1,
-        format!("`{tool}` failed (exit {status}): {reason} — {detail}"),
-        format!(
+    adapter_diagnostic(AdapterDiagnosticInput {
+        rule_id: format!("adapter/{tool}/crash"),
+        domain: Domain::Integrity,
+        file: scope.to_owned(),
+        line: 1,
+        col: 1,
+        summary: format!("`{tool}` failed (exit {status}): {reason} — {detail}"),
+        why: format!(
             "A crashed or malformed `{tool}` invocation cannot verify code quality and must not pass silently."
         ),
-        format!(
+        fix: format!(
             "Re-run `{tool}` directly to resolve the crash or configuration error, then re-run remand."
         ),
-        "Ignore tool crashes, swallow stderr, or treat unparseable output as zero diagnostics.",
-        format!("remand-adapters:{tool}"),
-    )
+        do_not:
+            "Ignore tool crashes, swallow stderr, or treat unparseable output as zero diagnostics."
+                .to_owned(),
+        engine: format!("remand-adapters:{tool}"),
+    })
 }
 
 pub fn format_diagnostic(tool: &str, file: &str, line: usize, fix_cmd: &str) -> Diagnostic {
-    adapter_diagnostic(
-        format!("{tool}/format"),
-        Domain::Entropy,
-        file,
+    adapter_diagnostic(AdapterDiagnosticInput {
+        rule_id: format!("{tool}/format"),
+        domain: Domain::Entropy,
+        file: file.to_owned(),
         line,
-        1,
-        format!("File is not formatted according to `{tool}`"),
-        "Unformatted code adds noisy diffs and drifts from repository formatting standards.",
-        format!("Run `{fix_cmd}` (or `remand fmt`) to format the file."),
-        "Reformat unrelated files manually or disable formatter checks.",
-        format!("remand-adapters:{tool}"),
-    )
+        col: 1,
+        summary: format!("File is not formatted according to `{tool}`"),
+        why: "Unformatted code adds noisy diffs and drifts from repository formatting standards."
+            .to_owned(),
+        fix: format!("Run `{fix_cmd}` (or `remand fmt`) to format the file."),
+        do_not: "Reformat unrelated files manually or disable formatter checks.".to_owned(),
+        engine: format!("remand-adapters:{tool}"),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

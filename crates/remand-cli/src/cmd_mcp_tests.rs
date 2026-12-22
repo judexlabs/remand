@@ -81,7 +81,7 @@ fn mcp_handles_protocol_errors_and_invalid_tool_arguments() {
     assert_eq!(responses[5]["result"]["isError"], true);
     assert_eq!(responses[6]["result"]["isError"], true);
 
-    // remand_diff_audit must omit evidence/ratchet checks even when require_receipt = true.
+    // INVARIANT: remand_diff_audit omits evidence and ratchet checks even when require_receipt = true.
     assert_eq!(responses[7]["result"]["isError"], false);
     let diff_text = match responses[7]["result"]["content"][0]["text"].as_str() {
         Some(t) => t,

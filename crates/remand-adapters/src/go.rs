@@ -9,9 +9,9 @@ use remand_core::evidence::ScopeReceipt;
 use serde::Deserialize;
 
 use crate::process::{
-    ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack,
-    format_diagnostic, missing_tool_diagnostic, normalize_diag_path, run_spec,
-    tool_crash_diagnostic,
+    AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
+    changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
+    run_spec, tool_crash_diagnostic,
 };
 use crate::{AdapterCheckOutput, AdapterError, DetectedStack, LanguageAdapter};
 
@@ -331,18 +331,19 @@ pub fn parse_golangci_lint_json(
             .max(1);
         let file = normalize_diag_path(raw_file, stack_root, scope);
 
-        diags.push(adapter_diagnostic(
+        diags.push(adapter_diagnostic(AdapterDiagnosticInput {
             rule_id,
-            Domain::Correctness,
+            domain: Domain::Correctness,
             file,
             line,
             col,
-            text,
-            "golangci-lint enforces Go correctness, error handling, and static checks.",
-            "Fix the reported Go lint diagnostic.",
-            "Add `//nolint` directives to suppress the diagnostic.",
-            "golangci-lint",
-        ));
+            summary: text,
+            why: "golangci-lint enforces Go correctness, error handling, and static checks."
+                .to_owned(),
+            fix: "Fix the reported Go lint diagnostic.".to_owned(),
+            do_not: "Add `//nolint` directives to suppress the diagnostic.".to_owned(),
+            engine: "golangci-lint".to_owned(),
+        }));
     }
     Ok(diags)
 }
@@ -377,18 +378,19 @@ fn parse_go_vet_output(
             && let (Ok(line_no), Ok(col_no)) = (line_str.parse::<usize>(), col_str.parse::<usize>())
         {
             let norm = normalize_diag_path(file, stack_root, scope);
-            diags.push(adapter_diagnostic(
-                "go-vet",
-                Domain::Correctness,
-                norm,
-                line_no.max(1),
-                col_no.max(1),
-                msg.trim().to_owned(),
-                "go vet flags suspicious constructs and correctness bugs in Go code.",
-                "Fix the reported go vet issue.",
-                "Ignore go vet findings.",
-                "go vet",
-            ));
+            diags.push(adapter_diagnostic(AdapterDiagnosticInput {
+                rule_id: "go-vet".to_owned(),
+                domain: Domain::Correctness,
+                file: norm,
+                line: line_no.max(1),
+                col: col_no.max(1),
+                summary: msg.trim().to_owned(),
+                why: "go vet flags suspicious constructs and correctness bugs in Go code."
+                    .to_owned(),
+                fix: "Fix the reported go vet issue.".to_owned(),
+                do_not: "Ignore go vet findings.".to_owned(),
+                engine: "go vet".to_owned(),
+            }));
         }
     }
     if diags.is_empty() {

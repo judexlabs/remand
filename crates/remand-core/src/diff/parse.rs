@@ -24,7 +24,7 @@ pub(super) fn parse_porcelain_z(bytes: &[u8]) -> Result<Vec<PorcelainEntry>, Dif
             .map_err(|_| DiffError::InvalidUtf8Path)?
             .replace('\\', "/");
         if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
-            // In porcelain v1 -z, rename/copy records emit destination first and source second.
+            // WHY: In porcelain v1 -z, rename/copy records emit destination first and source second, so discard the extra source token.
             let _orig = tokens.next();
         }
         entries.push(PorcelainEntry { x, y, path });

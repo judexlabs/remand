@@ -207,31 +207,31 @@ mod tests {
             Ok(cli) => cli,
             Err(err) => panic!("failed to parse init: {err}"),
         };
-        match init.command {
-            Commands::Init(args) => {
-                assert_eq!(args.preset, PresetArg::Strict);
-                assert_eq!(
-                    args.harness,
-                    vec![
-                        HarnessArg::Claude,
-                        HarnessArg::Cursor,
-                        HarnessArg::Codex,
-                        HarnessArg::Antigravity,
-                        HarnessArg::Git,
-                    ]
-                );
-            }
+        let init_args = match init.command {
+            Commands::Init(args) => args,
             other => panic!("expected Init command, got {other:?}"),
-        }
+        };
+        assert_eq!(init_args.preset, PresetArg::Strict);
+        assert_eq!(
+            init_args.harness,
+            vec![
+                HarnessArg::Claude,
+                HarnessArg::Cursor,
+                HarnessArg::Codex,
+                HarnessArg::Antigravity,
+                HarnessArg::Git,
+            ]
+        );
 
         let test_cmd = match Cli::try_parse_from(["remand", "test", "--", "--nocapture"]) {
             Ok(cli) => cli,
             Err(err) => panic!("failed to parse test: {err}"),
         };
-        match test_cmd.command {
-            Commands::Test(args) => assert_eq!(args.extra_args, vec!["--nocapture"]),
+        let test_args = match test_cmd.command {
+            Commands::Test(args) => args,
             other => panic!("expected Test command, got {other:?}"),
-        }
+        };
+        assert_eq!(test_args.extra_args, vec!["--nocapture"]);
 
         let ratchet =
             match Cli::try_parse_from(["remand", "ratchet", "snapshot", "--mode", "agent"]) {
@@ -250,19 +250,21 @@ mod tests {
             Ok(cli) => cli,
             Err(err) => panic!("failed to parse explain: {err}"),
         };
-        match explain.command {
-            Commands::Explain(args) => assert_eq!(args.rule_id, "RMD-TST-004"),
+        let explain_args = match explain.command {
+            Commands::Explain(args) => args,
             other => panic!("expected Explain command, got {other:?}"),
-        }
+        };
+        assert_eq!(explain_args.rule_id, "RMD-TST-004");
 
         let mcp = match Cli::try_parse_from(["remand", "mcp", "--root", "repo"]) {
             Ok(cli) => cli,
             Err(err) => panic!("failed to parse mcp: {err}"),
         };
-        match mcp.command {
-            Commands::Mcp(args) => assert_eq!(args.root, Some(PathBuf::from("repo"))),
+        let mcp_args = match mcp.command {
+            Commands::Mcp(args) => args,
             other => panic!("expected Mcp command, got {other:?}"),
-        }
+        };
+        assert_eq!(mcp_args.root, Some(PathBuf::from("repo")));
 
         assert!(Cli::try_parse_from(["remand", "check", "--bogus-flag"]).is_err());
     }

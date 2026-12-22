@@ -137,7 +137,6 @@ fn adversarial_ts_suppression_and_config_lock_blocked_in_agent_mode() {
     write_file(&repo.path().join("src/app.ts"), "export const x = 1;\n");
     commit_all(repo.path(), "initial ts repo");
 
-    // 1. Bare suppression comment in agent mode exits 2 with RMD-WVR-001.
     write_file(
         &repo.path().join("src/app.ts"),
         "// oxlint-disable-next-line no-unused-vars\nexport const x = 1;\n",
@@ -146,7 +145,6 @@ fn adversarial_ts_suppression_and_config_lock_blocked_in_agent_mode() {
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
     assert!(stdout.contains("RMD-WVR-001"), "stdout={stdout}");
 
-    // 2. Editing vite.config.ts in agent mode exits 2 with RMD-CFG-001.
     write_file(&repo.path().join("src/app.ts"), "export const x = 1;\n");
     write_file(
         &repo.path().join("vite.config.ts"),
@@ -156,7 +154,6 @@ fn adversarial_ts_suppression_and_config_lock_blocked_in_agent_mode() {
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
     assert!(stdout.contains("RMD-CFG-001"), "stdout={stdout}");
 
-    // 3. Empty WAIVER(reason): is still rejected in human mode.
     write_file(
         &repo.path().join("src/app.ts"),
         "// WAIVER(reason):\n// oxlint-disable-next-line no-unused-vars\nexport const x = 1;\n",
@@ -165,7 +162,6 @@ fn adversarial_ts_suppression_and_config_lock_blocked_in_agent_mode() {
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
     assert!(stdout.contains("RMD-WVR-001"), "stdout={stdout}");
 
-    // 4. Human mode allows vite.config.ts edit and valid WAIVER(reason): explanation.
     write_file(
         &repo.path().join("src/app.ts"),
         "// WAIVER(legacy-api): temporary suppression during migration\n// oxlint-disable-next-line no-unused-vars\nexport const x = 1;\n",
@@ -280,7 +276,6 @@ fn adversarial_go_nolint_tskip_sleep_and_err_discard() {
 
 #[test]
 fn adversarial_test_assertion_erosion_and_stale_receipt() {
-    // Subcase A: deleting 2 assertions triggers RMD-TST-002.
     let erosion_repo = init_repo();
     write_file(
         &erosion_repo.path().join("remand.toml"),
@@ -300,7 +295,6 @@ fn adversarial_test_assertion_erosion_and_stale_receipt() {
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
     assert!(stdout.contains("RMD-TST-002"), "stdout={stdout}");
 
-    // Subcase B: fresh receipt passes, editing 1 source line triggers RMD-EVD-002.
     let evd_repo = init_repo();
     write_file(
         &evd_repo.path().join("remand.toml"),
@@ -365,7 +359,6 @@ fn mcp_stdio_roundtrip_lists_and_invokes_all_5_readonly_tools() {
     write_file(&repo.path().join("src/app.ts"), "export const a = 1;\n");
     commit_all(repo.path(), "initial mcp repo");
 
-    // Introduce an agent violation so remand_check and remand_diff_audit report RMD-WVR-001.
     write_file(
         &repo.path().join("src/app.ts"),
         "// oxlint-disable-next-line no-unused-vars\nexport const a = 1;\n",
@@ -477,7 +470,7 @@ fn mcp_stdio_roundtrip_lists_and_invokes_all_5_readonly_tools() {
     assert_eq!(responses[8]["id"], 9);
     assert_eq!(responses[8]["error"]["code"], -32601);
 
-    // Ensure read-only server never mutated repo files or created .remand/.
+    // INVARIANT: Read-only MCP server never mutates repo files or creates .remand/.
     let cfg_after = match std::fs::read_to_string(repo.path().join("remand.toml")) {
         Ok(s) => s,
         Err(err) => panic!("read remand.toml after failed: {err}"),

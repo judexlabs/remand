@@ -11,9 +11,9 @@ use serde::Deserialize;
 use tempfile::NamedTempFile;
 
 use crate::process::{
-    ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack,
-    format_diagnostic, missing_tool_diagnostic, normalize_diag_path, run_spec,
-    tool_crash_diagnostic,
+    AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
+    changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
+    run_spec, tool_crash_diagnostic,
 };
 use crate::{AdapterCheckOutput, AdapterError, DetectedStack, LanguageAdapter};
 
@@ -309,18 +309,19 @@ pub fn parse_ruff_json(
             .fix
             .and_then(|f| f.message)
             .unwrap_or_else(|| "Fix the reported Ruff diagnostic.".to_owned());
-        let mut diag = adapter_diagnostic(
-            item.code.unwrap_or_else(|| "ruff".to_owned()),
-            Domain::Correctness,
+        let mut diag = adapter_diagnostic(AdapterDiagnosticInput {
+            rule_id: item.code.unwrap_or_else(|| "ruff".to_owned()),
+            domain: Domain::Correctness,
             file,
             line,
             col,
-            item.message,
-            "Ruff lint diagnostics enforce Python correctness, safety, and maintainability.",
+            summary: item.message,
+            why: "Ruff lint diagnostics enforce Python correctness, safety, and maintainability."
+                .to_owned(),
             fix,
-            "Add `# noqa` comments to silence the diagnostic.",
-            "ruff",
-        );
+            do_not: "Add `# noqa` comments to silence the diagnostic.".to_owned(),
+            engine: "ruff".to_owned(),
+        });
         diag.end_line = item.end_location.as_ref().map(|loc| loc.row.max(1));
         diag.end_col = item.end_location.as_ref().map(|loc| loc.column.max(1));
         diags.push(diag);

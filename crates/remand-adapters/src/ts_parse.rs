@@ -5,7 +5,8 @@ use remand_core::diagnostic::{Diagnostic, compute_fingerprint};
 use serde::Deserialize;
 
 use crate::process::{
-    adapter_diagnostic, format_diagnostic, normalize_diag_path, tool_crash_diagnostic,
+    AdapterDiagnosticInput, adapter_diagnostic, format_diagnostic, normalize_diag_path,
+    tool_crash_diagnostic,
 };
 use crate::ts::TS_EXTENSIONS;
 
@@ -101,17 +102,17 @@ pub fn parse_oxlint_json(
             .help
             .as_deref()
             .unwrap_or("Fix the reported JS/TS lint diagnostic.");
-        diags.push(map_js_lint_diagnostic(
+        diags.push(map_js_lint_diagnostic(JsLintDiagnosticInput {
             code,
             file,
             line,
             col,
-            None,
-            None,
-            item.message,
-            fix,
-            "oxlint",
-        ));
+            end_line: None,
+            end_col: None,
+            message: item.message,
+            default_fix: fix,
+            fallback_engine: "oxlint",
+        }));
     }
     Ok(diags)
 }
@@ -155,52 +156,53 @@ pub fn parse_eslint_json(
                 continue;
             }
             let code = msg.rule_id.as_deref().unwrap_or("eslint/parse-error");
-            diags.push(map_js_lint_diagnostic(
+            diags.push(map_js_lint_diagnostic(JsLintDiagnosticInput {
                 code,
-                file.clone(),
-                msg.line.unwrap_or(1).max(1),
-                msg.column.unwrap_or(1).max(1),
-                msg.end_line,
-                msg.end_column,
-                msg.message,
-                "Fix the reported ESLint diagnostic.",
-                "eslint",
-            ));
+                file: file.clone(),
+                line: msg.line.unwrap_or(1).max(1),
+                col: msg.column.unwrap_or(1).max(1),
+                end_line: msg.end_line,
+                end_col: msg.end_column,
+                message: msg.message,
+                default_fix: "Fix the reported ESLint diagnostic.",
+                fallback_engine: "eslint",
+            }));
         }
     }
     Ok(diags)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn map_js_lint_diagnostic(
-    code: &str,
+struct JsLintDiagnosticInput<'a> {
+    code: &'a str,
     file: String,
     line: usize,
     col: usize,
     end_line: Option<usize>,
     end_col: Option<usize>,
     message: String,
-    default_fix: &str,
-    fallback_engine: &str,
-) -> Diagnostic {
-    let mut diag = if let Some(rule_name) = extract_remand_lint_rule(code)
+    default_fix: &'a str,
+    fallback_engine: &'a str,
+}
+
+fn map_js_lint_diagnostic(input: JsLintDiagnosticInput<'_>) -> Diagnostic {
+    let mut diag = if let Some(rule_name) = extract_remand_lint_rule(input.code)
         && let Some(spec) = RuleCatalog::builtin().by_lint_rule(rule_name)
     {
-        let summary = if message.trim().is_empty() {
+        let summary = if input.message.trim().is_empty() {
             spec.summary.clone()
         } else {
-            message
+            input.message
         };
-        let fingerprint = compute_fingerprint(&spec.id, &file, line, &summary);
+        let fingerprint = compute_fingerprint(&spec.id, &input.file, input.line, &summary);
         Diagnostic {
             rule_id: spec.id.clone(),
             domain: spec.domain,
             action: spec.default_action,
-            file,
-            line,
-            col,
-            end_line,
-            end_col,
+            file: input.file,
+            line: input.line,
+            col: input.col,
+            end_line: input.end_line,
+            end_col: input.end_col,
             summary,
             why: spec.why.clone(),
             fix: spec.fix.clone(),
@@ -209,21 +211,21 @@ fn map_js_lint_diagnostic(
             fingerprint,
         }
     } else {
-        adapter_diagnostic(
-            code,
-            Domain::Correctness,
-            file,
-            line,
-            col,
-            message,
-            "Native JS/TS linting detected a defect that must be resolved.",
-            default_fix,
-            "Disable the lint rule or add inline suppression directives.",
-            fallback_engine,
-        )
+        adapter_diagnostic(AdapterDiagnosticInput {
+            rule_id: input.code.to_owned(),
+            domain: Domain::Correctness,
+            file: input.file,
+            line: input.line,
+            col: input.col,
+            summary: input.message,
+            why: "Native JS/TS linting detected a defect that must be resolved.".to_owned(),
+            fix: input.default_fix.to_owned(),
+            do_not: "Disable the lint rule or add inline suppression directives.".to_owned(),
+            engine: input.fallback_engine.to_owned(),
+        })
     };
-    diag.end_line = end_line;
-    diag.end_col = end_col;
+    diag.end_line = input.end_line;
+    diag.end_col = input.end_col;
     diag
 }
 

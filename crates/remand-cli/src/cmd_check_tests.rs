@@ -350,7 +350,6 @@ fn check_staged_reads_remand_toml_from_git_index_not_working_tree() {
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "-m", "initial"]);
 
-    // Stage a locked Cargo.toml edit while leaving a tampered remand.toml unstaged.
     write(
         &repo.path().join("Cargo.toml"),
         "[package]\nname = \"demo\"\nversion = \"0.2.0\"\n",

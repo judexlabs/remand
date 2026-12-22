@@ -75,8 +75,7 @@ pub fn resolve_repo_root(start: &Path) -> PathBuf {
 }
 
 pub fn load_staged_config(repo_root: &Path) -> Result<RemandConfig, CliError> {
-    // WHY: Under `--staged`, read remand.toml from the git index (falling back to HEAD) so an
-    // unstaged working-tree edit cannot weaken governance or guard settings for staged changes.
+    // WHY: Under --staged, read remand.toml from the git index (falling back to HEAD) so unstaged edits cannot weaken governance.
     for spec in [":remand.toml", "HEAD:remand.toml"] {
         let output = Command::new("git")
             .current_dir(repo_root)
