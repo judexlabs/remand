@@ -323,6 +323,75 @@ describe('recommended rules — fix round 1 regressions (Oxlint + ESLint)', () =
     });
   });
 
+  it('no-fixed-sleep ignores cancellable clearTimeout guards and DI default sleep params while flagging unguarded sleeps', async () => {
+    await assertRuleBothEngines('no-fixed-sleep', {
+      valid: [
+        {
+          filename: 'src/features/with-timeout.test.ts',
+          files: {
+            'src/features/with-timeout.ts':
+              'export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | null> {\n  let timer: ReturnType<typeof setTimeout> | undefined;\n  try {\n    return await Promise.race([\n      work,\n      new Promise<null>((resolve) => {\n        timer = setTimeout(() => resolve(null), ms);\n      }),\n    ]);\n  } finally {\n    if (timer !== undefined) clearTimeout(timer);\n  }\n}\n',
+          },
+          code: 'import { withTimeout } from "./with-timeout";\nconst result = await withTimeout(Promise.resolve("ok"), 50);\nvoid result;\n',
+        },
+        {
+          filename: 'src/features/close-socket.test.ts',
+          files: {
+            'src/features/close-socket.ts':
+              'export function closeSocketGracefully(ws: { terminate: () => void; once: (ev: string, cb: () => void) => void }, ms: number): Promise<void> {\n  return new Promise((resolve) => {\n    const timer = setTimeout(() => {\n      ws.terminate();\n      resolve();\n    }, ms);\n    ws.once("close", () => {\n      clearTimeout(timer);\n      resolve();\n    });\n  });\n}\n',
+          },
+          code: 'import { closeSocketGracefully } from "./close-socket";\nawait closeSocketGracefully({ terminate: () => {}, once: (_ev, cb) => cb() }, 100);\n',
+        },
+        {
+          filename: 'src/features/di-sleep-factory.test.ts',
+          files: {
+            'src/features/manager.ts':
+              'export function createManager(\n  sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }),\n) {\n  return async (ms: number) => { await sleep(ms); };\n}\n',
+          },
+          code: 'import { createManager } from "./manager";\nconst custom = createManager(async () => {});\nconst defaulted = createManager();\nvoid custom;\nvoid defaulted;\n',
+        },
+      ],
+      invalid: [
+        {
+          filename: 'src/features/unguarded-sleep-wrapper.test.ts',
+          files: {
+            'src/features/helpers/unguarded-sleep.ts':
+              'export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));\n',
+          },
+          code: 'import { sleep } from "./helpers/unguarded-sleep";\nawait sleep(10);\n',
+          errors: [{ line: 2, messageIncludes: 'Why:' }],
+        },
+        {
+          filename: 'src/features/clear-timeout-scope.test.ts',
+          files: {
+            'src/features/helpers/scoped-guard.ts':
+              'const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));\nexport async function guardedWithUnscopedDelay(abort: () => void) {\n  const timer = setTimeout(() => abort(), 1000);\n  try {\n    await delay(10);\n  } finally {\n    clearTimeout(timer);\n  }\n}\n',
+          },
+          code: 'import { guardedWithUnscopedDelay } from "./helpers/scoped-guard";\nawait guardedWithUnscopedDelay(() => {});\n',
+          errors: [{ line: 2, messageIncludes: 'Why:' }],
+        },
+        {
+          filename: 'src/features/timers-promises-with-clear.test.ts',
+          files: {
+            'src/features/helpers/tp-with-clear.ts':
+              'import { setTimeout as delay } from "node:timers/promises";\nexport async function pauseWithClear(ms: number) {\n  const timer = setTimeout(() => {}, ms);\n  try {\n    await delay(ms);\n  } finally {\n    clearTimeout(timer);\n  }\n}\n',
+          },
+          code: 'import { pauseWithClear } from "./helpers/tp-with-clear";\nawait pauseWithClear(10);\n',
+          errors: [{ line: 2, messageIncludes: 'Why:' }],
+        },
+        {
+          filename: 'src/features/bun-sleep-with-clear.test.ts',
+          files: {
+            'src/features/helpers/bun-with-clear.ts':
+              'export async function bunPauseWithClear(ms: number) {\n  const timer = setTimeout(() => {}, ms);\n  try {\n    await Bun.sleep(ms);\n  } finally {\n    clearTimeout(timer);\n  }\n}\n',
+          },
+          code: 'import { bunPauseWithClear } from "./helpers/bun-with-clear";\nawait bunPauseWithClear(10);\n',
+          errors: [{ line: 2, messageIncludes: 'Why:' }],
+        },
+      ],
+    });
+  });
+
   it('no-conditional-expect flags expect after guarded return inside a loop', async () => {
     await assertRuleBothEngines('no-conditional-expect', {
       valid: [

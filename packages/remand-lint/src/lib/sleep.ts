@@ -8,7 +8,9 @@ import {
   type ImportBinding,
 } from './rule-utils.js';
 import {
+  containsClearTimeout,
   getCalledMethodName,
+  getCrossAstMemberChain,
   isFailureDeadlineTimeout,
   isPromiseSleepWrapperCall,
   SLEEP_WALK_SKIP,
@@ -18,48 +20,15 @@ const TIMERS_CALLBACK_MODULE_RE = /^(?:node:)?timers$/;
 const TIMERS_PROMISES_MODULE_RE = /^(?:node:)?timers\/promises$/;
 const GLOBAL_TIMER_OBJECTS = new Set(['globalThis', 'window', 'self']);
 const NETWORKIDLE_OPTION_METHODS = new Set(['goto', 'reload', 'waitForNavigation']);
+const FUNCTION_NODE_TYPES = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+  'ObjectMethod',
+  'ClassMethod',
+]);
 
 export type SleepKind = 'timer' | 'wallclock' | 'playwright' | null;
-
-function getCrossAstMemberChain(node: unknown): string[] | null {
-  if (!node || typeof node !== 'object') {
-    return null;
-  }
-  const rec = node as Record<string, unknown>;
-  const type = rec['type'];
-  if (
-    type === 'TSAsExpression' ||
-    type === 'TSSatisfiesExpression' ||
-    type === 'TSNonNullExpression' ||
-    type === 'TSTypeAssertion' ||
-    type === 'ParenthesizedExpression' ||
-    type === 'ChainExpression'
-  ) {
-    return getCrossAstMemberChain(rec['expression']);
-  }
-  if (type === 'Identifier' && typeof rec['name'] === 'string') {
-    return [rec['name']];
-  }
-  if (type !== 'MemberExpression' && type !== 'OptionalMemberExpression') {
-    return null;
-  }
-  const base = getCrossAstMemberChain(rec['object']);
-  if (!base) {
-    return null;
-  }
-  const prop = rec['property'];
-  if (rec['computed']) {
-    const key = getAnyStaticString(prop);
-    return key === null ? null : [...base, key];
-  }
-  if (prop && typeof prop === 'object') {
-    const propRec = prop as Record<string, unknown>;
-    if (propRec['type'] === 'Identifier' && typeof propRec['name'] === 'string') {
-      return [...base, propRec['name']];
-    }
-  }
-  return null;
-}
 
 function hasNetworkIdleWaitUntil(arg: unknown): boolean {
   const prop = findObjectProperty(arg, 'waitUntil');
@@ -268,6 +237,20 @@ function classifySubtreeSleep(
   namespaces: ReadonlyMap<string, string>,
   visitedLocals: Set<string>,
 ): SleepKind {
+  if (Array.isArray(root)) {
+    let best: SleepKind = null;
+    for (const item of root) {
+      best = strongerSleepKind(
+        best,
+        classifySubtreeSleep(ast, item, named, namespaces, visitedLocals),
+      );
+      if (best === 'playwright') {
+        return best;
+      }
+    }
+    return best;
+  }
+  const enclosingHasClearTimeout = containsClearTimeout(root, named, namespaces);
   const visit = (value: unknown, resolveNames: ReadonlySet<string>): SleepKind => {
     if (!value || typeof value !== 'object') {
       return null;
@@ -317,7 +300,7 @@ function classifySubtreeSleep(
       }
     }
     let best: SleepKind = isCallbackStyleSetTimeout(node, named, namespaces)
-      ? isPromiseSleepWrapperCall(node, resolveNames)
+      ? !enclosingHasClearTimeout && isPromiseSleepWrapperCall(node, resolveNames)
         ? 'timer'
         : null
       : classifyDirectSleepCall(node, named, namespaces);
@@ -343,8 +326,9 @@ function classifySubtreeSleep(
         }
       }
     }
+    const isFunctionNode = FUNCTION_NODE_TYPES.has(node.type);
     for (const [key, child] of Object.entries(rec)) {
-      if (SLEEP_WALK_SKIP.has(key)) {
+      if (SLEEP_WALK_SKIP.has(key) || (isFunctionNode && key === 'params')) {
         continue;
       }
       best = strongerSleepKind(best, visit(child, resolveNames));

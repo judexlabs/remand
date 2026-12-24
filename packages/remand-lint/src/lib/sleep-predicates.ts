@@ -1,5 +1,15 @@
 import { unwrapExpression, type EstreeNode } from './ast.js';
-import { getAnyStaticString } from './rule-utils.js';
+import { getAnyStaticString, type ImportBinding } from './rule-utils.js';
+
+const TIMERS_CALLBACK_MODULE_RE = /^(?:node:)?timers$/;
+const GLOBAL_TIMER_OBJECTS = new Set(['globalThis', 'window', 'self']);
+const FUNCTION_NODE_TYPES = new Set([
+  'FunctionDeclaration',
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+  'ObjectMethod',
+  'ClassMethod',
+]);
 
 export const SLEEP_WALK_SKIP = new Set([
   'loc',
@@ -36,13 +46,60 @@ export function getCalledMethodName(callee: unknown): string | null {
   return prop?.['type'] === 'Identifier' && typeof prop['name'] === 'string' ? prop['name'] : null;
 }
 
-function walkSubtreeNodes(value: unknown, visitor: (node: EstreeNode) => void): void {
+/**
+ * Resolve a static member-expression chain across ESTree and `@babel/parser` nodes.
+ */
+export function getCrossAstMemberChain(node: unknown): string[] | null {
+  if (!node || typeof node !== 'object') {
+    return null;
+  }
+  const rec = node as Record<string, unknown>;
+  const type = rec['type'];
+  if (
+    type === 'TSAsExpression' ||
+    type === 'TSSatisfiesExpression' ||
+    type === 'TSNonNullExpression' ||
+    type === 'TSTypeAssertion' ||
+    type === 'ParenthesizedExpression' ||
+    type === 'ChainExpression'
+  ) {
+    return getCrossAstMemberChain(rec['expression']);
+  }
+  if (type === 'Identifier' && typeof rec['name'] === 'string') {
+    return [rec['name']];
+  }
+  if (type !== 'MemberExpression' && type !== 'OptionalMemberExpression') {
+    return null;
+  }
+  const base = getCrossAstMemberChain(rec['object']);
+  if (!base) {
+    return null;
+  }
+  const prop = rec['property'];
+  if (rec['computed']) {
+    const key = getAnyStaticString(prop);
+    return key === null ? null : [...base, key];
+  }
+  if (prop && typeof prop === 'object') {
+    const propRec = prop as Record<string, unknown>;
+    if (propRec['type'] === 'Identifier' && typeof propRec['name'] === 'string') {
+      return [...base, propRec['name']];
+    }
+  }
+  return null;
+}
+
+function walkSubtreeNodes(
+  value: unknown,
+  visitor: (node: EstreeNode) => void,
+  skipParams = false,
+): void {
   if (!value || typeof value !== 'object') {
     return;
   }
   if (Array.isArray(value)) {
     for (const item of value) {
-      walkSubtreeNodes(item, visitor);
+      walkSubtreeNodes(item, visitor, skipParams);
     }
     return;
   }
@@ -50,13 +107,87 @@ function walkSubtreeNodes(value: unknown, visitor: (node: EstreeNode) => void): 
   if (typeof rec['type'] !== 'string') {
     return;
   }
-  visitor(rec as EstreeNode);
+  const node = rec as EstreeNode;
+  const isFunctionNode = skipParams && FUNCTION_NODE_TYPES.has(node.type);
+  visitor(node);
   for (const [key, child] of Object.entries(rec)) {
-    if (SLEEP_WALK_SKIP.has(key)) {
+    if (SLEEP_WALK_SKIP.has(key) || (isFunctionNode && key === 'params')) {
       continue;
     }
-    walkSubtreeNodes(child, visitor);
+    walkSubtreeNodes(child, visitor, skipParams);
   }
+}
+
+function isClearTimeoutCall(
+  node: EstreeNode,
+  namedImports?: ReadonlyMap<string, ImportBinding>,
+  namespaceImports?: ReadonlyMap<string, string>,
+): boolean {
+  if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') {
+    return false;
+  }
+  const chain = getCrossAstMemberChain(node['callee']);
+  if (chain === null) {
+    return false;
+  }
+  const [first, second] = chain;
+  if (chain.length === 1 && first === 'clearTimeout') {
+    const binding = namedImports?.get(first);
+    return (
+      binding === undefined ||
+      (TIMERS_CALLBACK_MODULE_RE.test(binding.source) && binding.importedName === 'clearTimeout')
+    );
+  }
+  if (
+    chain.length === 2 &&
+    first !== undefined &&
+    GLOBAL_TIMER_OBJECTS.has(first) &&
+    second === 'clearTimeout'
+  ) {
+    return true;
+  }
+  if (chain.length === 1 && first !== undefined && namedImports) {
+    const binding = namedImports.get(first);
+    return (
+      binding !== undefined &&
+      TIMERS_CALLBACK_MODULE_RE.test(binding.source) &&
+      binding.importedName === 'clearTimeout'
+    );
+  }
+  if (chain.length === 2 && first !== undefined && second === 'clearTimeout') {
+    const binding = namedImports?.get(first);
+    if (
+      binding !== undefined &&
+      TIMERS_CALLBACK_MODULE_RE.test(binding.source) &&
+      binding.importedName === 'default'
+    ) {
+      return true;
+    }
+    const source = namespaceImports?.get(first);
+    return source !== undefined && TIMERS_CALLBACK_MODULE_RE.test(source);
+  }
+  return false;
+}
+
+/**
+ * Return true if the subtree invokes `clearTimeout(...)` directly, via a global, or via `node:timers`.
+ */
+export function containsClearTimeout(
+  node: unknown,
+  named?: ReadonlyMap<string, ImportBinding>,
+  namespaces?: ReadonlyMap<string, string>,
+): boolean {
+  let found = false;
+  walkSubtreeNodes(
+    node,
+    (current) => {
+      if (!found && isClearTimeoutCall(current, named, namespaces)) {
+        found = true;
+      }
+    },
+    true,
+  );
+  return found;
 }
 
 /**
