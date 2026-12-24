@@ -1,6 +1,6 @@
 {
   "name": "@judexlabs/remand-lint",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-compromise honesty, test-integrity, type-safety, and layout lint rules for Oxlint and ESLint v9+.",
   "keywords": [
     "ai-agent",

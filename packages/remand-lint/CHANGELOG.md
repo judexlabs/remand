@@ -2,6 +2,13 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.1.1](https://github.com/judexlabs/remand/compare/@judexlabs/remand-lint@0.1.0...@judexlabs/remand-lint@0.1.1) - 2026-12-24
+
+### Bug Fixes
+
+- **remand-lint:** Split node:timers callback handling from timers/promises ([41e966b](https://github.com/judexlabs/remand/commit/41e966b95c790c623341caa0e56b939c8fe875dd))
+- **remand-lint:** Eliminate false positives in sleep, silent-catch, and vitest pragmas ([de1d07e](https://github.com/judexlabs/remand/commit/de1d07ed81776a1881f12546e42142ff8d5abb5f))
+
 ## [0.1.0] - 2026-12-22
 
 ### Bug Fixes
