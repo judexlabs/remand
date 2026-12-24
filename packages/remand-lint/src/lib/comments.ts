@@ -4,7 +4,7 @@ const CONTRACT_PREFIX_RE = /^(?:WHY|INVARIANT|SAFETY|WARNING)\s*:\s*\S+/;
 const SAFETY_PREFIX_RE = /^SAFETY\s*:\s*\S+/;
 const WAIVER_PREFIX_RE = /^WAIVER\([^)]*\S[^)]*\)\s*:\s*\S+/;
 const DIRECTIVE_RE =
-  /^(?:@ts-(?:ignore|expect-error|nocheck|check)|eslint-(?:disable|enable|env)|oxlint-(?:disable|enable)|oxfmt-ignore|prettier-ignore|biome-ignore|(?:v8|c8|istanbul)\s+ignore|[@#]__(?:PURE|NO_SIDE_EFFECTS)__\b|@vite-ignore\b|webpack(?:ChunkName|Ignore|Mode|Preload|Prefetch)\b|\/?\s*<reference\b|@license\b|@preserve\b|@copyright\b|copyright\b|SPDX-License-Identifier\b)/i;
+  /^(?:@ts-(?:ignore|expect-error|nocheck|check)|@(?:vitest|jest)-environment\b|eslint-(?:disable|enable|env)|oxlint-(?:disable|enable)|oxfmt-ignore|prettier-ignore|biome-ignore|(?:v8|c8|istanbul)\s+ignore|[@#]__(?:PURE|NO_SIDE_EFFECTS)__\b|@vite-ignore\b|webpack(?:ChunkName|Ignore|Mode|Preload|Prefetch)\b|\/?\s*<reference\b|@license\b|@preserve\b|@copyright\b|copyright\b|SPDX-License-Identifier\b)/i;
 
 /**
  * Strip leading comment delimiters/whitespace from a raw ESTree comment value.

@@ -39,7 +39,7 @@ function isDiscardingExpression(node: unknown): boolean {
   return false;
 }
 
-function isDiscardingBlock(block: unknown): boolean {
+function isDiscardingBlock(block: unknown, allowReturnFallback: boolean): boolean {
   const target = unwrapExpression(block);
   if (!target || target.type !== "BlockStatement" || !Array.isArray(target["body"])) {
     return false;
@@ -56,6 +56,7 @@ function isDiscardingBlock(block: unknown): boolean {
       continue;
     }
     if (
+      !allowReturnFallback &&
       rec.type === "ReturnStatement" &&
       (rec["argument"] === null || isDiscardingExpression(rec["argument"]))
     ) {
@@ -66,7 +67,70 @@ function isDiscardingBlock(block: unknown): boolean {
   return true;
 }
 
-function isDiscardingCallback(arg: unknown): boolean {
+const CHAIN_WRAPPER_TYPES = new Set([
+  "ChainExpression",
+  "AwaitExpression",
+  "ParenthesizedExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "TSTypeAssertion",
+]);
+
+const PROMISE_CHAIN_METHODS = new Set(["catch", "finally", "then"]);
+
+function isPromiseResultDiscarded(callNode: RuleNode): boolean {
+  let current: Record<string, unknown> = callNode;
+  for (;;) {
+    const parent = current["parent"] as Record<string, unknown> | undefined;
+    if (!parent || typeof parent["type"] !== "string") {
+      return false;
+    }
+    const parentType = parent["type"];
+    if (parentType === "ExpressionStatement") {
+      return true;
+    }
+    if (parentType === "UnaryExpression" && parent["operator"] === "void") {
+      return true;
+    }
+    if (parentType === "SequenceExpression" && Array.isArray(parent["expressions"])) {
+      const expressions = parent["expressions"];
+      const idx = expressions.indexOf(current);
+      if (idx !== -1 && idx < expressions.length - 1) {
+        return true;
+      }
+      current = parent;
+      continue;
+    }
+    if (CHAIN_WRAPPER_TYPES.has(parentType)) {
+      current = parent;
+      continue;
+    }
+    if (
+      (parentType === "MemberExpression" || parentType === "OptionalMemberExpression") &&
+      parent["object"] === current &&
+      !parent["computed"]
+    ) {
+      const prop = parent["property"] as Record<string, unknown> | undefined;
+      const method =
+        prop?.["type"] === "Identifier" && typeof prop["name"] === "string" ? prop["name"] : null;
+      const grandParent = parent["parent"] as Record<string, unknown> | undefined;
+      if (
+        method !== null &&
+        PROMISE_CHAIN_METHODS.has(method) &&
+        (grandParent?.["type"] === "CallExpression" ||
+          grandParent?.["type"] === "OptionalCallExpression") &&
+        grandParent["callee"] === parent
+      ) {
+        current = grandParent;
+        continue;
+      }
+    }
+    return false;
+  }
+}
+
+function isDiscardingCallback(arg: unknown, resultDiscarded: boolean): boolean {
   const target = unwrapExpression(arg);
   if (!target) {
     return false;
@@ -79,9 +143,12 @@ function isDiscardingCallback(arg: unknown): boolean {
     return false;
   }
   if (body.type === "BlockStatement") {
-    return isDiscardingBlock(body);
+    if (isDiscardingBlock(body, true)) {
+      return true;
+    }
+    return resultDiscarded && isDiscardingBlock(body, false);
   }
-  return isDiscardingExpression(body);
+  return resultDiscarded && isDiscardingExpression(body);
 }
 
 const rule: RuleModule = {
@@ -96,7 +163,7 @@ const rule: RuleModule = {
   create(context: RuleContext): RuleVisitor {
     return {
       CatchClause(node: RuleNode) {
-        if (isDiscardingBlock(node["body"])) {
+        if (isDiscardingBlock(node["body"], true)) {
           context.report({
             node,
             message: formatRuleMessage(
@@ -115,7 +182,11 @@ const rule: RuleModule = {
         const method = !callee["computed"] && prop?.["type"] === "Identifier" ? prop["name"] : null;
         const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
 
-        if (method === "catch" && args.length >= 1 && isDiscardingCallback(args[0])) {
+        if (
+          method === "catch" &&
+          args.length >= 1 &&
+          isDiscardingCallback(args[0], isPromiseResultDiscarded(node))
+        ) {
           context.report({
             node,
             message: formatRuleMessage(
@@ -125,7 +196,11 @@ const rule: RuleModule = {
           });
           return;
         }
-        if (method === "then" && args.length >= 2 && isDiscardingCallback(args[1])) {
+        if (
+          method === "then" &&
+          args.length >= 2 &&
+          isDiscardingCallback(args[1], isPromiseResultDiscarded(node))
+        ) {
           context.report({
             node,
             message: formatRuleMessage(

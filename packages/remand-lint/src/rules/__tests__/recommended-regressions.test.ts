@@ -30,6 +30,69 @@ describe("recommended rules — fix round 1 regressions (Oxlint + ESLint)", () =
     });
   });
 
+  it("no-silent-catch allows return fallbacks and value-used .catch() while flagging discarded rejections", async () => {
+    await assertRuleBothEngines("no-silent-catch", {
+      valid: [
+        {
+          filename: "src/service.ts",
+          code: "try {\n  return JSON.parse(raw);\n} catch {\n  return null;\n}\n",
+        },
+        {
+          filename: "src/service.ts",
+          code: 'try {\n  storage.setItem("k", "v");\n} catch {\n  return;\n}\n',
+        },
+        {
+          filename: "src/service.ts",
+          code: "try {\n  return getValue();\n} catch {\n  return undefined;\n}\n",
+        },
+        {
+          filename: "src/service.ts",
+          code: "const body = await res.json().catch(() => null);\nexport { body };\n",
+        },
+        {
+          filename: "src/service.ts",
+          code: "writeQueue = run.catch(() => undefined);\n",
+        },
+        {
+          filename: "src/service.ts",
+          code: "export const load = () => fetchData().catch(() => null);\n",
+        },
+      ],
+      invalid: [
+        {
+          filename: "src/service.ts",
+          code: "try {\n  work();\n} catch {}\n",
+          errors: [{ line: 3, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/service.ts",
+          code: "try {\n  work();\n} catch (err) {\n  void err;\n}\n",
+          errors: [{ line: 3, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/service.ts",
+          code: "await task().catch(() => {});\n",
+          errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/service.ts",
+          code: "task().catch(() => null);\n",
+          errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/service.ts",
+          code: "void task().catch(() => undefined);\n",
+          errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/service.ts",
+          code: "await task().then(ok, () => undefined);\n",
+          errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+      ],
+    });
+  });
+
   it("no-flake-masking deduplicates testTimeout and scopes vite/playwright config sections", async () => {
     await assertRuleBothEngines("no-flake-masking", {
       valid: [
@@ -129,6 +192,72 @@ describe("recommended rules — fix round 1 regressions (Oxlint + ESLint)", () =
         {
           code: 'import { describe, beforeEach, it, vi } from "vitest";\ndescribe("cleared in setup", () => {\n  beforeEach(() => {\n    vi.useFakeTimers();\n    vi.useRealTimers();\n  });\n  it("runs with real timers", () => {\n    setTimeout(() => {}, 10);\n  });\n});\n',
           errors: [{ line: 8, messageIncludes: "Why:" }],
+        },
+      ],
+    });
+  });
+
+  it("no-fixed-sleep ignores production timer factories and failure deadline guards while flagging sleep wrappers", async () => {
+    const tsconfigAlias = JSON.stringify({
+      compilerOptions: {
+        baseUrl: ".",
+        paths: {
+          "@/*": ["./src/*"],
+        },
+      },
+    });
+    await assertRuleBothEngines("no-fixed-sleep", {
+      valid: [
+        {
+          filename: "src/features/client-abort.test.ts",
+          files: {
+            "src/features/client.ts":
+              "export function createClient() {\n  const controller = new AbortController();\n  const timer = setTimeout(() => controller.abort(), 5000);\n  return { controller, timer };\n}\n",
+          },
+          code: 'import { createClient } from "./client";\nconst client = createClient();\nvoid client;\n',
+        },
+        {
+          filename: "src/features/client-heartbeat.test.ts",
+          files: {
+            "src/features/heartbeat.ts":
+              "export function createClient(ping: () => void) {\n  return setTimeout(() => ping(), 1000);\n}\n",
+          },
+          code: 'import { createClient } from "./heartbeat";\ncreateClient(() => {});\n',
+        },
+        {
+          filename: "src/features/deadline-guard.test.ts",
+          code: 'await new Promise((resolve, reject) => {\n  const timer = setTimeout(() => {\n    cleanup();\n    reject(new Error("timeout"));\n  }, 5000);\n  onEvent(resolve);\n  void timer;\n});\n',
+        },
+      ],
+      invalid: [
+        {
+          filename: "src/features/direct-promise-sleep.test.ts",
+          code: "await new Promise((resolve) => setTimeout(resolve, 15));\n",
+          errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/direct-callback-timer.test.ts",
+          code: "setTimeout(() => done(), 10);\n",
+          errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/rel-sleep-wrapper.test.ts",
+          files: {
+            "src/features/helpers/sleep.ts":
+              "export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\n",
+          },
+          code: 'import { sleep } from "./helpers/sleep";\nawait sleep(10);\n',
+          errors: [{ line: 2, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/alias-pause-wrapper.test.ts",
+          files: {
+            "tsconfig.json": tsconfigAlias,
+            "src/test-utils/pause.ts":
+              "export const pause = (ms: number) => new Promise((r) => {\n  setTimeout(() => r(undefined), ms);\n});\n",
+          },
+          code: 'import { pause } from "@/test-utils/pause";\nawait pause(10);\n',
+          errors: [{ line: 2, messageIncludes: "Why:" }],
         },
       ],
     });

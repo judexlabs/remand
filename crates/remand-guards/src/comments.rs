@@ -183,6 +183,8 @@ fn is_tooling_directive(raw: &str, body: &str, lang: GuardLang) -> bool {
         GuardLang::TypeScript | GuardLang::Tsx | GuardLang::JavaScript => {
             raw.trim_start().starts_with("/// <reference")
                 || lower.starts_with("@ts-check")
+                || lower.starts_with("@vitest-environment")
+                || lower.starts_with("@jest-environment")
                 || lower.starts_with("@vite-ignore")
                 || lower.starts_with("@__pure__")
                 || lower.starts_with("@__no_side_effects__")

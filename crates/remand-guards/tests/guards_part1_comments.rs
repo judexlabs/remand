@@ -349,3 +349,40 @@ pub fn inc(x: i32) -> i32 {
         rules_for_file(&out, "src/doc.rs")
     );
 }
+
+#[test]
+fn contract_comments_allows_vitest_and_jest_environment_directives() {
+    let dir = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let config = RemandConfig::default();
+
+    let vitest_src = "// @vitest-environment jsdom\nexport const ok = 1;\n";
+    let jest_src = "// @jest-environment node\nexport const ok = 2;\n";
+    let diff = make_diff(
+        dir.path(),
+        vec![
+            added_file("src/a.test.ts", vitest_src),
+            added_file("src/b.test.ts", jest_src),
+        ],
+    );
+
+    let out = match run_guards(dir.path(), &config, &diff, &default_opts(Mode::Human)) {
+        Ok(out) => out,
+        Err(err) => panic!("run_guards failed: {err}"),
+    };
+
+    assert_eq!(
+        rule_count(&out, "RMD-CMT-001", "src/a.test.ts"),
+        0,
+        "{:?}",
+        rules_for_file(&out, "src/a.test.ts")
+    );
+    assert_eq!(
+        rule_count(&out, "RMD-CMT-001", "src/b.test.ts"),
+        0,
+        "{:?}",
+        rules_for_file(&out, "src/b.test.ts")
+    );
+}

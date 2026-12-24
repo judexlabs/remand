@@ -74,6 +74,130 @@ function hasNetworkIdleWaitUntil(arg: unknown): boolean {
   return prop !== null && getAnyStaticString(prop["value"]) === "networkidle";
 }
 
+function isTimersModuleNamedImport(
+  name: string,
+  namedImports?: ReadonlyMap<string, ImportBinding>,
+): boolean {
+  const binding = namedImports?.get(name);
+  return binding !== undefined && TIMERS_MODULE_RE.test(binding.source);
+}
+
+function isCallbackStyleSetTimeout(
+  node: EstreeNode,
+  namedImports?: ReadonlyMap<string, ImportBinding>,
+): boolean {
+  if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
+    return false;
+  }
+  const chain = getCrossAstMemberChain(node["callee"]);
+  if (chain === null) {
+    return false;
+  }
+  const [first, second] = chain;
+  if (chain.length === 1 && first === "setTimeout") {
+    return !isTimersModuleNamedImport(first, namedImports);
+  }
+  return (
+    chain.length === 2 &&
+    first !== undefined &&
+    GLOBAL_TIMER_OBJECTS.has(first) &&
+    second === "setTimeout"
+  );
+}
+
+function walkSubtreeNodes(value: unknown, visitor: (node: EstreeNode) => void): void {
+  if (!value || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      walkSubtreeNodes(item, visitor);
+    }
+    return;
+  }
+  const rec = value as Record<string, unknown>;
+  if (typeof rec["type"] !== "string") {
+    return;
+  }
+  visitor(rec as EstreeNode);
+  for (const [key, child] of Object.entries(rec)) {
+    if (SLEEP_WALK_SKIP.has(key)) {
+      continue;
+    }
+    walkSubtreeNodes(child, visitor);
+  }
+}
+
+function isFailureDeadlineTimeout(callNode: EstreeNode): boolean {
+  const args = Array.isArray(callNode["arguments"]) ? callNode["arguments"] : [];
+  const callback = unwrapExpression(args[0]);
+  if (
+    !callback ||
+    (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression")
+  ) {
+    return false;
+  }
+  let hasFailure = false;
+  let hasResolve = false;
+  walkSubtreeNodes(callback["body"], (node) => {
+    if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
+      return;
+    }
+    const callee = unwrapExpression(node["callee"]);
+    if (callee?.type === "Identifier") {
+      if (callee["name"] === "resolve") {
+        hasResolve = true;
+      } else if (callee["name"] === "reject") {
+        hasFailure = true;
+      }
+      return;
+    }
+    const method = getCalledMethodName(callee);
+    if (method === "abort" || method === "kill") {
+      hasFailure = true;
+    }
+  });
+  return hasFailure && !hasResolve;
+}
+
+function isPromiseSleepWrapperCall(
+  callNode: EstreeNode,
+  enclosingPromiseResolveNames: ReadonlySet<string>,
+): boolean {
+  if (enclosingPromiseResolveNames.size === 0) {
+    return false;
+  }
+  const args = Array.isArray(callNode["arguments"]) ? callNode["arguments"] : [];
+  const firstArg = unwrapExpression(args[0]);
+  if (!firstArg) {
+    return false;
+  }
+  if (firstArg.type === "Identifier" && typeof firstArg["name"] === "string") {
+    return enclosingPromiseResolveNames.has(firstArg["name"]);
+  }
+  if (firstArg.type !== "ArrowFunctionExpression" && firstArg.type !== "FunctionExpression") {
+    return false;
+  }
+  let callsResolve = false;
+  walkSubtreeNodes(firstArg["body"], (node) => {
+    if (callsResolve) {
+      return;
+    }
+    if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
+      return;
+    }
+    const callee = unwrapExpression(node["callee"]);
+    if (
+      callee?.type === "Identifier" &&
+      typeof callee["name"] === "string" &&
+      enclosingPromiseResolveNames.has(callee["name"])
+    ) {
+      callsResolve = true;
+    }
+  });
+  return callsResolve;
+}
+
 /**
  * Classify a call node as a timer-based sleep, a Playwright wall-clock wait, or null.
  * Works across both ESLint/Oxlint ESTree and `@babel/parser` AST nodes.
@@ -93,6 +217,9 @@ export function classifyDirectSleepCall(
   if (chain !== null) {
     const [first, second, third] = chain;
     if (chain.length === 1 && first === "setTimeout") {
+      if (!isTimersModuleNamedImport(first, namedImports)) {
+        return isFailureDeadlineTimeout(node) ? null : "timer";
+      }
       return "timer";
     }
     if (
@@ -101,7 +228,7 @@ export function classifyDirectSleepCall(
       GLOBAL_TIMER_OBJECTS.has(first) &&
       second === "setTimeout"
     ) {
-      return "timer";
+      return isFailureDeadlineTimeout(node) ? null : "timer";
     }
     if (chain.length === 2 && first === "Bun" && (second === "sleep" || second === "sleepSync")) {
       return "wallclock";
@@ -253,14 +380,14 @@ function classifySubtreeSleep(
   namespaces: ReadonlyMap<string, string>,
   visitedLocals: Set<string>,
 ): SleepKind {
-  const visit = (value: unknown): SleepKind => {
+  const visit = (value: unknown, resolveNames: ReadonlySet<string>): SleepKind => {
     if (!value || typeof value !== "object") {
       return null;
     }
     if (Array.isArray(value)) {
       let best: SleepKind = null;
       for (const item of value) {
-        best = strongerSleepKind(best, visit(item));
+        best = strongerSleepKind(best, visit(item, resolveNames));
         if (best === "playwright") {
           return best;
         }
@@ -272,7 +399,40 @@ function classifySubtreeSleep(
       return null;
     }
     const node = rec as EstreeNode;
-    let best: SleepKind = classifyDirectSleepCall(node, named, namespaces);
+    if (node.type === "NewExpression") {
+      const callee = unwrapExpression(node["callee"]);
+      const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
+      const executor = unwrapExpression(args[0]);
+      if (
+        callee?.type === "Identifier" &&
+        callee["name"] === "Promise" &&
+        executor &&
+        (executor.type === "ArrowFunctionExpression" || executor.type === "FunctionExpression") &&
+        Array.isArray(executor["params"])
+      ) {
+        const firstParam = unwrapExpression(executor["params"][0]);
+        if (firstParam?.type === "Identifier" && typeof firstParam["name"] === "string") {
+          const nextResolveNames = new Set(resolveNames);
+          nextResolveNames.add(firstParam["name"]);
+          let best = visit(executor["body"], nextResolveNames);
+          if (best === "playwright") {
+            return best;
+          }
+          for (const extraArg of args.slice(1)) {
+            best = strongerSleepKind(best, visit(extraArg, resolveNames));
+            if (best === "playwright") {
+              return best;
+            }
+          }
+          return best;
+        }
+      }
+    }
+    let best: SleepKind = isCallbackStyleSetTimeout(node, named)
+      ? isPromiseSleepWrapperCall(node, resolveNames)
+        ? "timer"
+        : null
+      : classifyDirectSleepCall(node, named, namespaces);
     if (best === "playwright") {
       return best;
     }
@@ -299,14 +459,14 @@ function classifySubtreeSleep(
       if (SLEEP_WALK_SKIP.has(key)) {
         continue;
       }
-      best = strongerSleepKind(best, visit(child));
+      best = strongerSleepKind(best, visit(child, resolveNames));
       if (best === "playwright") {
         return best;
       }
     }
     return best;
   };
-  return visit(root);
+  return visit(root, new Set());
 }
 
 /**
