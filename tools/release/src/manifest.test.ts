@@ -131,7 +131,7 @@ describe("buildRemandManifest", () => {
     const forbidden = [
       ["", "Users", ""].join("/"),
       ["", "home", ""].join("/"),
-      ["file:", "..", ""].join("/"),
+      ["file:..", ""].join("/"),
       ["apps", "extension"].join("/"),
       ["packages", "core"].join("/"),
     ];
