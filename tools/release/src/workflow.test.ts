@@ -31,6 +31,26 @@ function extractJobSection(yaml: string, jobId: string): string {
   return lines.slice(startIndex, endIndex).join("\n");
 }
 
+function extractStepSection(jobYaml: string, stepName: string): string {
+  const lines = jobYaml.split("\n");
+  const targetHeader = `      - name: ${stepName}`;
+  const startIndex = lines.indexOf(targetHeader);
+  if (startIndex === -1) {
+    return "";
+  }
+
+  let endIndex = lines.length;
+  for (let index = startIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (/^ {6}-\s/.test(line)) {
+      endIndex = index;
+      break;
+    }
+  }
+
+  return lines.slice(startIndex, endIndex).join("\n");
+}
+
 function extractRunBlocks(yaml: string): string[] {
   const lines = yaml.split("\n");
   const blocks: string[] = [];
@@ -98,25 +118,38 @@ function assertReleaseJobSync(options: {
   expect(tokenActionIndex).toBeGreaterThan(uploadIndex);
   expect(dispatchIndex).toBeGreaterThan(tokenActionIndex);
 
-  expect(jobSection).toContain(
-    `if: needs.${needsJob}.outputs.is_prerelease == 'false' && vars.DOCS_SYNC_APP_ID != ''`,
+  const mintStep = extractStepSection(jobSection, "Mint GitHub App token for downstream docs sync");
+  const dispatchStep = extractStepSection(jobSection, "Dispatch downstream docs sync");
+
+  expect(mintStep).not.toBe("");
+  expect(dispatchStep).not.toBe("");
+  expect(mintStep).toMatch(
+    new RegExp(
+      `^ {8}if: needs\\.${needsJob}\\.outputs\\.is_prerelease == 'false' && vars\\.DOCS_SYNC_APP_ID != ''$`,
+      "m",
+    ),
   );
-  expect(jobSection).toContain(`if: needs.${needsJob}.outputs.is_prerelease == 'false'`);
-  expect(jobSection).toContain("continue-on-error: true");
-  expect(jobSection).toContain("app-id: ${{ vars.DOCS_SYNC_APP_ID }}");
-  expect(jobSection).toContain("private-key: ${{ secrets.DOCS_SYNC_APP_PRIVATE_KEY }}");
-  expect(jobSection).toContain("owner: judexlabs");
-  expect(jobSection).toContain('repositories: "docs,website"');
-  expect(jobSection).toContain("permission-contents: write");
-  expect(jobSection).toContain("SOURCE_ID: remand");
-  expect(jobSection).toContain("REPO: judexlabs/remand");
-  expect(jobSection).toContain("ASSET_NAME: docs-manifest.json");
-  expect(jobSection).toContain(`CHANGELOG_URL: ${changelogUrl}`);
-  expect(jobSection).toContain(
+  expect(mintStep).toContain("continue-on-error: true");
+  expect(mintStep).toContain("app-id: ${{ vars.DOCS_SYNC_APP_ID }}");
+  expect(mintStep).toContain("private-key: ${{ secrets.DOCS_SYNC_APP_PRIVATE_KEY }}");
+  expect(mintStep).toContain("owner: judexlabs");
+  expect(mintStep).toContain('repositories: "docs,website"');
+  expect(mintStep).toContain("permission-contents: write");
+
+  expect(dispatchStep).toMatch(
+    new RegExp(`^ {8}if: needs\\.${needsJob}\\.outputs\\.is_prerelease == 'false'$`, "m"),
+  );
+  expect(dispatchStep).toContain("SOURCE_ID: remand");
+  expect(dispatchStep).toContain("REPO: judexlabs/remand");
+  expect(dispatchStep).toContain("ASSET_NAME: docs-manifest.json");
+  expect(dispatchStep).toContain(`CHANGELOG_URL: ${changelogUrl}`);
+  expect(dispatchStep).toContain(
     "RELEASE_URL: https://github.com/judexlabs/remand/releases/tag/${{ github.ref_name }}",
   );
-  expect(jobSection).toContain("https://api.github.com/repos/judexlabs/${TARGET_REPO}/dispatches");
-  expect(jobSection).toContain("::warning::");
+  expect(dispatchStep).toContain(
+    "https://api.github.com/repos/judexlabs/${TARGET_REPO}/dispatches",
+  );
+  expect(dispatchStep).toContain("::warning::");
 }
 
 describe("GitHub Actions workflows (remand)", () => {
