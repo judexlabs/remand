@@ -1,20 +1,20 @@
-import { formatRuleMessage } from "../catalog.js";
-import { hasSafetyOrWaiverJustification } from "../lib/comments.js";
+import { formatRuleMessage } from '../catalog.js';
+import { hasSafetyOrWaiverJustification } from '../lib/comments.js';
 import {
   getRuleFilename,
   type RuleContext,
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
-import { isTestOrFixtureFile } from "../lib/test-context.js";
+} from '../lib/rule-utils.js';
+import { isTestOrFixtureFile } from '../lib/test-context.js';
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
       description:
-        "Disallow explicit `any` and non-null assertions (`!`) in non-test code without a SAFETY or WAIVER comment.",
+        'Disallow explicit `any` and non-null assertions (`!`) in non-test code without a SAFETY or WAIVER comment.',
     },
     schema: [],
   },
@@ -28,8 +28,8 @@ const rule: RuleModule = {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-unsafe-type-escape",
-              "Explicit `any` in production code lacks a `// SAFETY:` or `// WAIVER(reason):` justification.",
+              'no-unsafe-type-escape',
+              'Explicit `any` in production code lacks a `// SAFETY:` or `// WAIVER(reason):` justification.',
             ),
           });
         }
@@ -39,8 +39,8 @@ const rule: RuleModule = {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-unsafe-type-escape",
-              "Non-null assertion (`!`) in production code lacks a `// SAFETY:` or `// WAIVER(reason):` justification.",
+              'no-unsafe-type-escape',
+              'Non-null assertion (`!`) in production code lacks a `// SAFETY:` or `// WAIVER(reason):` justification.',
             ),
           });
         }

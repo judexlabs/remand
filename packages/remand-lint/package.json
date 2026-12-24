@@ -50,7 +50,7 @@
   "scripts": {
     "build": "tsdown",
     "prepack": "pnpm run build",
-    "test": "vitest run",
+    "test": "vp test --run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -66,8 +66,7 @@
     "oxlint": "^1.98.0",
     "tsdown": "^0.23.11",
     "typescript": "^6.0.3",
-    "vite-plus": "^1.11.1",
-    "vitest": "^5.1.2"
+    "vite-plus": "^1.11.1"
   },
   "engines": {
     "node": ">=22.18.0"

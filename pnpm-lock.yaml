@@ -191,9 +191,15 @@ importers:
       '@judexlabs/remand-lint':
         specifier: workspace:*
         version: link:packages/remand-lint
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       git-cliff:
         specifier: ^2.14.2
         version: 2.14.2
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
       vite-plus:
         specifier: ^1.11.1
         version: 1.11.1(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12))(vitest@5.1.2)
@@ -234,9 +240,6 @@ importers:
       vite-plus:
         specifier: ^1.11.1
         version: 1.11.1(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12))(vitest@5.1.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.12)(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.4(@types/node@26.6.12))
 
   tools/release:
     devDependencies:
@@ -2546,7 +2549,6 @@ snapshots:
       - msw
       - utf-8-validate
       - vite
-    optional: true
 
   '@vitest/browser@5.1.2(@vitest/browser-preview@5.1.2)(@vitest/ui@5.1.2)(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(typescript@6.0.3))(vitest@5.1.2)':
     dependencies:
@@ -2587,7 +2589,6 @@ snapshots:
       - msw
       - utf-8-validate
       - vite
-    optional: true
 
   '@vitest/mocker@5.1.2(@voidzero-dev/vite-plus-core@8.4.4001(@types/node@26.6.12)(typescript@6.0.3))':
     dependencies:
@@ -2645,7 +2646,6 @@ snapshots:
     transitivePeerDependencies:
       - '@vitest/browser-preview'
       - vite
-    optional: true
 
   '@vitest/utils@5.1.2':
     dependencies:

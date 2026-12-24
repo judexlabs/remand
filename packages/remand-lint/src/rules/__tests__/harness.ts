@@ -1,16 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import tsParser from "@typescript-eslint/parser";
-import { Linter, type Rule } from "eslint";
-import { Rolldown } from "tsdown";
-import { expect } from "vitest";
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import tsParser from '@typescript-eslint/parser';
+import { Linter, type Rule } from 'eslint';
+import { Rolldown } from 'tsdown';
+import { expect } from 'vite-plus/test';
 
 const THIS_DIR = dirname(fileURLToPath(import.meta.url));
-const PACKAGE_ROOT = resolve(THIS_DIR, "../../..");
-const OXLINT_BIN = resolve(PACKAGE_ROOT, "node_modules/.bin/oxlint");
+const PACKAGE_ROOT = resolve(THIS_DIR, '../../..');
+const OXLINT_BIN = resolve(PACKAGE_ROOT, 'node_modules/.bin/oxlint');
 const bundledRuleCache = new Map<string, { mtimeMs: number; outFile: string }>();
 let cleanupRegistered = false;
 
@@ -19,7 +19,7 @@ function registerBundleCleanup(): void {
     return;
   }
   cleanupRegistered = true;
-  process.on("exit", () => {
+  process.on('exit', () => {
     for (const entry of bundledRuleCache.values()) {
       rmSync(entry.outFile, { force: true });
     }
@@ -33,19 +33,19 @@ async function bundleRuleForOxlint(ruleName: string, entryPath: string): Promise
     return cached.outFile;
   }
   registerBundleCleanup();
-  const safeName = ruleName.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const safeName = ruleName.replace(/[^a-zA-Z0-9_-]/g, '_');
   // WHY: Placing the ephemeral bundle under node_modules/ preserves bare-specifier resolution and ../../../catalog/rules.json depth for Oxlint.
   const outFile = join(
     PACKAGE_ROOT,
-    "node_modules",
+    'node_modules',
     `.remand-harness-${process.pid}-${safeName}.mjs`,
   );
   const bundle = await Rolldown.rolldown({
     input: entryPath,
-    external: (id) => !id.startsWith(".") && !id.startsWith("/") && !id.startsWith("\0"),
+    external: (id) => !id.startsWith('.') && !id.startsWith('/') && !id.startsWith('\0'),
   });
   try {
-    await bundle.write({ file: outFile, format: "esm" });
+    await bundle.write({ file: outFile, format: 'esm' });
   } finally {
     await bundle.close();
   }
@@ -98,7 +98,7 @@ interface OxlintJsonDiagnostic {
 function writeTempFile(root: string, relPath: string, content: string): string {
   const abs = join(root, relPath);
   mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, content, "utf8");
+  writeFileSync(abs, content, 'utf8');
   return abs;
 }
 
@@ -125,16 +125,16 @@ function parseOxlintOutput(
     | { diagnostics?: OxlintJsonDiagnostic[] };
   const items = Array.isArray(parsed) ? parsed : (parsed.diagnostics ?? []);
   return items.map((item) => ({
-    ruleId: item.code ?? "",
-    message: item.message ?? "",
+    ruleId: item.code ?? '',
+    message: item.message ?? '',
     line: item.labels?.[0]?.span?.line ?? 1,
   }));
 }
 
 function runOxlint(configPath: string, targetFile: string, cwd: string): NormalizedDiagnostic[] {
-  const proc = spawnSync(OXLINT_BIN, ["--format", "json", "-c", configPath, targetFile], {
+  const proc = spawnSync(OXLINT_BIN, ['--format', 'json', '-c', configPath, targetFile], {
     cwd,
-    encoding: "utf8",
+    encoding: 'utf8',
   });
   if (proc.error) {
     throw proc.error;
@@ -157,19 +157,19 @@ function runEslint(
 ): NormalizedDiagnostic[] {
   const fullRuleId = `remand-lint/${ruleName}`;
   const entry: Linter.RuleEntry =
-    ruleOptions && ruleOptions.length > 0 ? ["error", ...ruleOptions] : "error";
+    ruleOptions && ruleOptions.length > 0 ? ['error', ...ruleOptions] : 'error';
   const messages = linter.verify(
     code,
     [
       {
-        files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json}"],
+        files: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,json}'],
         languageOptions: {
           parser: tsParser,
-          ecmaVersion: "latest",
-          sourceType: "module",
+          ecmaVersion: 'latest',
+          sourceType: 'module',
         },
         plugins: {
-          "remand-lint": {
+          'remand-lint': {
             rules: {
               [ruleName]: ruleModule,
             },
@@ -183,14 +183,14 @@ function runEslint(
     { filename: targetFile },
   );
   return messages.map((msg) => ({
-    ruleId: msg.ruleId ?? "",
+    ruleId: msg.ruleId ?? '',
     message: msg.message,
     line: msg.line,
   }));
 }
 
 function assertInvalidDiagnostics(
-  engine: "oxlint" | "eslint",
+  engine: 'oxlint' | 'eslint',
   ruleName: string,
   filename: string,
   diagnostics: NormalizedDiagnostic[],
@@ -198,12 +198,12 @@ function assertInvalidDiagnostics(
 ): void {
   const matching = diagnostics.filter((diag) => ruleMatches(diag.ruleId, ruleName));
   const expectedCount =
-    expected === undefined ? undefined : typeof expected === "number" ? expected : expected.length;
+    expected === undefined ? undefined : typeof expected === 'number' ? expected : expected.length;
   const countOk =
     expectedCount === undefined ? matching.length >= 1 : matching.length === expectedCount;
   expect(
     countOk,
-    `${engine} expected ${expectedCount === undefined ? ">=1" : String(expectedCount)} ${ruleName} diagnostic(s) for ${filename}, got: ${JSON.stringify(diagnostics)}`,
+    `${engine} expected ${expectedCount === undefined ? '>=1' : String(expectedCount)} ${ruleName} diagnostic(s) for ${filename}, got: ${JSON.stringify(diagnostics)}`,
   ).toBe(true);
   const specList = Array.isArray(expected) ? expected : [];
   const mismatches: string[] = [];
@@ -231,10 +231,10 @@ async function materializePlugin(
   options: HarnessOptions | undefined,
 ): Promise<{ pluginPath: string; bundledRulePath: string }> {
   const ruleModulePath = options?.ruleSource
-    ? writeTempFile(tempRoot, "__harness__/rule.mjs", options.ruleSource)
-    : resolve(options?.rulePath ?? join(THIS_DIR, "..", `${ruleName}.ts`));
+    ? writeTempFile(tempRoot, '__harness__/rule.mjs', options.ruleSource)
+    : resolve(options?.rulePath ?? join(THIS_DIR, '..', `${ruleName}.ts`));
   const bundledRulePath =
-    !options?.ruleSource && ruleModulePath.endsWith(".ts")
+    !options?.ruleSource && ruleModulePath.endsWith('.ts')
       ? await bundleRuleForOxlint(ruleName, ruleModulePath)
       : ruleModulePath;
   const pluginWrapper = [
@@ -243,9 +243,9 @@ async function materializePlugin(
     `  meta: { name: "remand-lint" },`,
     `  rules: { ${JSON.stringify(ruleName)}: rule },`,
     `};`,
-    "",
-  ].join("\n");
-  const pluginPath = writeTempFile(tempRoot, "__harness__/plugin.mjs", pluginWrapper);
+    '',
+  ].join('\n');
+  const pluginPath = writeTempFile(tempRoot, '__harness__/plugin.mjs', pluginWrapper);
   return { pluginPath, bundledRulePath };
 }
 
@@ -255,23 +255,23 @@ function writeOxlintConfig(
   ruleName: string,
   ruleOptions: unknown[] | undefined,
 ): string {
-  const setting = ruleOptions && ruleOptions.length > 0 ? ["error", ...ruleOptions] : "error";
+  const setting = ruleOptions && ruleOptions.length > 0 ? ['error', ...ruleOptions] : 'error';
   const config = {
     jsPlugins: [pluginPath],
     categories: {
-      correctness: "off",
-      suspicious: "off",
-      perf: "off",
-      style: "off",
-      pedantic: "off",
-      restriction: "off",
-      nursery: "off",
+      correctness: 'off',
+      suspicious: 'off',
+      perf: 'off',
+      style: 'off',
+      pedantic: 'off',
+      restriction: 'off',
+      nursery: 'off',
     },
     rules: {
       [`remand-lint/${ruleName}`]: setting,
     },
   };
-  return writeTempFile(tempRoot, "__harness__/.oxlintrc.json", JSON.stringify(config, null, 2));
+  return writeTempFile(tempRoot, '__harness__/.oxlintrc.json', JSON.stringify(config, null, 2));
 }
 
 function assertValidDiagnostics(
@@ -298,14 +298,14 @@ async function runCaseBothEngines(
   oxlintDiags: NormalizedDiagnostic[];
   eslintDiags: NormalizedDiagnostic[];
 }> {
-  const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), "remand-lint-case-")));
+  const tempRoot = realpathSync(mkdtempSync(join(tmpdir(), 'remand-lint-case-')));
   try {
     if (testCase.files) {
       for (const [relPath, content] of Object.entries(testCase.files)) {
         writeTempFile(tempRoot, relPath, content);
       }
     }
-    const relFile = testCase.filename ?? "fixture.test.ts";
+    const relFile = testCase.filename ?? 'fixture.test.ts';
     const targetFile = writeTempFile(tempRoot, relFile, testCase.code);
     const { pluginPath, bundledRulePath } = await materializePlugin(tempRoot, ruleName, options);
     const configPath = writeOxlintConfig(tempRoot, pluginPath, ruleName, testCase.options);
@@ -314,7 +314,7 @@ async function runCaseBothEngines(
     const ruleModule =
       options?.rule ??
       ((await import(pathToFileURL(bundledRulePath).href)) as { default: Rule.RuleModule }).default;
-    const linter = new Linter({ configType: "flat", cwd: tempRoot });
+    const linter = new Linter({ configType: 'flat', cwd: tempRoot });
     const eslintDiags = runEslint(
       linter,
       ruleName,
@@ -345,14 +345,14 @@ export async function assertRuleBothEngines(
   for (const invalidCase of cases.invalid) {
     const result = await runCaseBothEngines(ruleName, invalidCase, options);
     assertInvalidDiagnostics(
-      "oxlint",
+      'oxlint',
       ruleName,
       result.relFile,
       result.oxlintDiags,
       invalidCase.errors,
     );
     assertInvalidDiagnostics(
-      "eslint",
+      'eslint',
       ruleName,
       result.relFile,
       result.eslintDiags,

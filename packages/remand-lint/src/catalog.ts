@@ -1,5 +1,5 @@
-import { z } from "zod";
-import rawCatalog from "../../../catalog/rules.json" with { type: "json" };
+import { z } from 'zod';
+import rawCatalog from '../../../catalog/rules.json' with { type: 'json' };
 
 const CatalogRuleSchema = z.object({
   id: z.string().min(1),
@@ -38,7 +38,7 @@ export function loadRuleCatalog(): readonly CatalogRule[] {
  */
 export function getLintRuleEntry(lintRuleName: string): CatalogRule | undefined {
   return loadRuleCatalog().find(
-    (entry) => entry.engine === "remand-lint" && entry.lint_rule === lintRuleName,
+    (entry) => entry.engine === 'remand-lint' && entry.lint_rule === lintRuleName,
   );
 }
 

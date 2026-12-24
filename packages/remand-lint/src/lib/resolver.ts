@@ -1,10 +1,10 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, resolve, sep } from "node:path";
-import { parse, type ParserPlugin } from "@babel/parser";
-import { ResolverFactory } from "oxc-resolver";
-import { collectNextTargets } from "./resolver-ast.js";
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, resolve, sep } from 'node:path';
+import { parse, type ParserPlugin } from '@babel/parser';
+import { ResolverFactory } from 'oxc-resolver';
+import { collectNextTargets } from './resolver-ast.js';
 
-export type ParsedProgram = ReturnType<typeof parse>["program"];
+export type ParsedProgram = ReturnType<typeof parse>['program'];
 
 interface CachedResolution {
   resolved: string;
@@ -23,15 +23,15 @@ interface CachedAst {
 const SOURCE_FILE_RE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 
 const resolver = new ResolverFactory({
-  tsconfig: "auto",
-  extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json"],
+  tsconfig: 'auto',
+  extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'],
   extensionAlias: {
-    ".js": [".ts", ".tsx", ".js", ".jsx"],
-    ".jsx": [".tsx", ".jsx"],
-    ".mjs": [".mts", ".mjs"],
-    ".cjs": [".cts", ".cjs"],
+    '.js': ['.ts', '.tsx', '.js', '.jsx'],
+    '.jsx': ['.tsx', '.jsx'],
+    '.mjs': ['.mts', '.mjs'],
+    '.cjs': ['.cts', '.cjs'],
   },
-  conditionNames: ["import", "require", "default", "types"],
+  conditionNames: ['import', 'require', 'default', 'types'],
 });
 
 const resolutionCache = new Map<string, CachedResolution>();
@@ -43,7 +43,7 @@ function getMtimeMs(filePath: string): number | null {
     return statSync(filePath).mtimeMs;
   } catch (error: unknown) {
     const code = (error as { code?: unknown } | null)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR") {
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
       return null;
     }
     throw error;
@@ -53,7 +53,7 @@ function getMtimeMs(filePath: string): number | null {
 function findNearestTsconfig(startDir: string): { path: string; mtimeMs: number } | null {
   let current = startDir;
   while (true) {
-    for (const candidate of ["tsconfig.json", "jsconfig.json"]) {
+    for (const candidate of ['tsconfig.json', 'jsconfig.json']) {
       const fullPath = resolve(current, candidate);
       const mtimeMs = getMtimeMs(fullPath);
       if (mtimeMs !== null) {
@@ -104,7 +104,7 @@ function isResolutionEntryFresh(entry: CachedResolution, fromDir: string): boole
  * Resolve relative imports and `tsconfig.json` `paths` aliases with mtime invalidation.
  */
 export function resolveModulePath(fromFile: string, specifier: string): string | null {
-  if (specifier.length === 0 || specifier.startsWith("node:")) {
+  if (specifier.length === 0 || specifier.startsWith('node:')) {
     return null;
   }
 
@@ -126,7 +126,7 @@ export function resolveModulePath(fromFile: string, specifier: string): string |
   }
 
   const result = resolver.resolveFileSync(absFrom, specifier);
-  const resolved = typeof result.path === "string" && result.path.length > 0 ? result.path : null;
+  const resolved = typeof result.path === 'string' && result.path.length > 0 ? result.path : null;
   if (resolved === null) {
     // WHY: oxc-resolver caches negative lookups internally; clear on miss so newly created files resolve.
     resolutionCache.delete(cacheKey);
@@ -161,13 +161,13 @@ export function resolveModulePath(fromFile: string, specifier: string): string |
 
 function parserPluginsForFile(filePath: string): ParserPlugin[] {
   const ext = extname(filePath).toLowerCase();
-  if (ext === ".tsx") {
-    return ["typescript", "jsx", "decorators"];
+  if (ext === '.tsx') {
+    return ['typescript', 'jsx', 'decorators'];
   }
-  if (ext === ".ts" || ext === ".mts" || ext === ".cts") {
-    return ["typescript", "decorators"];
+  if (ext === '.ts' || ext === '.mts' || ext === '.cts') {
+    return ['typescript', 'decorators'];
   }
-  return ["jsx", "decorators"];
+  return ['jsx', 'decorators'];
 }
 
 function parseFileCached(filePath: string): ParsedProgram | null {
@@ -187,9 +187,9 @@ function parseFileCached(filePath: string): ParsedProgram | null {
     return cached.ast;
   }
   try {
-    const source = readFileSync(filePath, "utf8");
+    const source = readFileSync(filePath, 'utf8');
     const parsed = parse(source, {
-      sourceType: "unambiguous",
+      sourceType: 'unambiguous',
       plugins: parserPluginsForFile(filePath),
     });
     astCache.set(filePath, {

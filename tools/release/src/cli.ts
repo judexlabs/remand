@@ -4,14 +4,14 @@ import {
   runRelease,
   verifyReleaseTag,
   type ReleaseResult,
-} from "./release.ts";
+} from './release.ts';
 
 const USAGE = [
-  "Usage:",
-  "  judex-release <cli|lint> [bump|semver] [--preid <id>] [--dry-run] [--no-verify] [--allow-empty] [--allow-branch] [--with-lint] [--note <text>]",
-  "  judex-release verify-tag --tag <git-tag> [--github-output <path>]",
-  "  judex-release notes --tag <git-tag> [--output <file>]",
-].join("\n");
+  'Usage:',
+  '  judex-release <cli|lint> [bump|semver] [--preid <id>] [--dry-run] [--no-verify] [--allow-empty] [--allow-branch] [--with-lint] [--note <text>]',
+  '  judex-release verify-tag --tag <git-tag> [--github-output <path>]',
+  '  judex-release notes --tag <git-tag> [--output <file>]',
+].join('\n');
 
 function readFlagValue(
   args: readonly string[],
@@ -29,7 +29,7 @@ function readFlagValue(
   }
 
   const next = args[index + 1];
-  if (next === undefined || next.length === 0 || next.startsWith("--")) {
+  if (next === undefined || next.length === 0 || next.startsWith('--')) {
     throw new Error(`Flag ${flagName} requires a value.`);
   }
 
@@ -39,18 +39,18 @@ function readFlagValue(
 function printReleaseResult(result: ReleaseResult, dryRun: boolean): void {
   const header = dryRun ? `[dry-run] Planned release ${result.tag}` : `Released ${result.tag}`;
   process.stdout.write(`${header}\n`);
-  process.stdout.write(`Modified files: ${result.modifiedFiles.join(", ")}\n`);
+  process.stdout.write(`Modified files: ${result.modifiedFiles.join(', ')}\n`);
   process.stdout.write(`\n${result.preview.trimEnd()}\n`);
 
   if (result.catalogChangedReminder) {
-    const otherTarget = result.packageName === "remand" ? "lint" : "cli";
+    const otherTarget = result.packageName === 'remand' ? 'lint' : 'cli';
     process.stdout.write(
       `\nNote: catalog/rules.json changed. Consider releasing ${otherTarget} as well (or passing --with-lint when releasing cli).\n`,
     );
   }
 
   if (result.linkedLint !== undefined) {
-    process.stdout.write("\n");
+    process.stdout.write('\n');
     printReleaseResult(result.linkedLint, dryRun);
   }
 }
@@ -65,15 +65,15 @@ function handleVerifyTag(args: readonly string[], cwd: string): void {
       continue;
     }
 
-    if (token === "--tag" || token.startsWith("--tag=")) {
-      const parsed = readFlagValue(args, index, "--tag");
+    if (token === '--tag' || token.startsWith('--tag=')) {
+      const parsed = readFlagValue(args, index, '--tag');
       tag = parsed.value;
       index += parsed.consumed;
       continue;
     }
 
-    if (token === "--github-output" || token.startsWith("--github-output=")) {
-      const parsed = readFlagValue(args, index, "--github-output");
+    if (token === '--github-output' || token.startsWith('--github-output=')) {
+      const parsed = readFlagValue(args, index, '--github-output');
       githubOutput = parsed.value;
       index += parsed.consumed;
       continue;
@@ -83,7 +83,7 @@ function handleVerifyTag(args: readonly string[], cwd: string): void {
   }
 
   if (tag === undefined) {
-    throw new Error("verify-tag requires --tag <git-tag>.");
+    throw new Error('verify-tag requires --tag <git-tag>.');
   }
 
   const verified = verifyReleaseTag(cwd, tag, githubOutput);
@@ -102,15 +102,15 @@ function handleNotes(args: readonly string[], cwd: string): void {
       continue;
     }
 
-    if (token === "--tag" || token.startsWith("--tag=")) {
-      const parsed = readFlagValue(args, index, "--tag");
+    if (token === '--tag' || token.startsWith('--tag=')) {
+      const parsed = readFlagValue(args, index, '--tag');
       tag = parsed.value;
       index += parsed.consumed;
       continue;
     }
 
-    if (token === "--output" || token.startsWith("--output=")) {
-      const parsed = readFlagValue(args, index, "--output");
+    if (token === '--output' || token.startsWith('--output=')) {
+      const parsed = readFlagValue(args, index, '--output');
       output = parsed.value;
       index += parsed.consumed;
       continue;
@@ -120,7 +120,7 @@ function handleNotes(args: readonly string[], cwd: string): void {
   }
 
   if (tag === undefined) {
-    throw new Error("notes requires --tag <git-tag>.");
+    throw new Error('notes requires --tag <git-tag>.');
   }
 
   const notes = extractReleaseNotes(cwd, tag, output);
@@ -130,7 +130,7 @@ function handleNotes(args: readonly string[], cwd: string): void {
 }
 
 function handleRelease(targetArg: string, args: readonly string[], cwd: string): void {
-  if (targetArg !== "cli" && targetArg !== "lint") {
+  if (targetArg !== 'cli' && targetArg !== 'lint') {
     throw new Error(`Unknown target "${targetArg}". Expected cli or lint.`);
   }
 
@@ -149,46 +149,46 @@ function handleRelease(targetArg: string, args: readonly string[], cwd: string):
       continue;
     }
 
-    if (token === "--preid" || token.startsWith("--preid=")) {
-      const parsed = readFlagValue(args, index, "--preid");
+    if (token === '--preid' || token.startsWith('--preid=')) {
+      const parsed = readFlagValue(args, index, '--preid');
       preid = parsed.value;
       index += parsed.consumed;
       continue;
     }
 
-    if (token === "--note" || token.startsWith("--note=")) {
-      const parsed = readFlagValue(args, index, "--note");
+    if (token === '--note' || token.startsWith('--note=')) {
+      const parsed = readFlagValue(args, index, '--note');
       note = parsed.value;
       index += parsed.consumed;
       continue;
     }
 
-    if (token === "--dry-run") {
+    if (token === '--dry-run') {
       dryRun = true;
       continue;
     }
 
-    if (token === "--no-verify") {
+    if (token === '--no-verify') {
       verify = false;
       continue;
     }
 
-    if (token === "--allow-empty") {
+    if (token === '--allow-empty') {
       allowEmpty = true;
       continue;
     }
 
-    if (token === "--allow-branch") {
+    if (token === '--allow-branch') {
       allowBranch = true;
       continue;
     }
 
-    if (token === "--with-lint") {
+    if (token === '--with-lint') {
       withLint = true;
       continue;
     }
 
-    if (token.startsWith("--")) {
+    if (token.startsWith('--')) {
       throw new Error(`Unknown flag: ${token}`);
     }
 
@@ -215,7 +215,7 @@ function handleRelease(targetArg: string, args: readonly string[], cwd: string):
   printReleaseResult(result, dryRun);
 
   if (!dryRun) {
-    process.stdout.write("\nNext step: git push origin release --follow-tags\n");
+    process.stdout.write('\nNext step: git push origin release --follow-tags\n');
   }
 }
 
@@ -223,7 +223,7 @@ function main(): void {
   const argv = process.argv.slice(2);
   const first = argv[0];
 
-  if (first === undefined || first === "--help" || first === "-h") {
+  if (first === undefined || first === '--help' || first === '-h') {
     process.stdout.write(`${USAGE}\n`);
     return;
   }
@@ -231,12 +231,12 @@ function main(): void {
   const rest = argv.slice(1);
   const cwd = process.cwd();
 
-  if (first === "verify-tag") {
+  if (first === 'verify-tag') {
     handleVerifyTag(rest, cwd);
     return;
   }
 
-  if (first === "notes") {
+  if (first === 'notes') {
     handleNotes(rest, cwd);
     return;
   }

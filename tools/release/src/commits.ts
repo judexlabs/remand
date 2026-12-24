@@ -1,4 +1,4 @@
-import { parseSemver } from "./semver.ts";
+import { parseSemver } from './semver.ts';
 
 /** Raw Git commit metadata extracted for Conventional Commits classification. */
 export interface CommitRecord {
@@ -11,7 +11,7 @@ export interface CommitRecord {
 export interface CommitSummary {
   visibleCount: number;
   skippedSubjects: string[];
-  recommendedBump: "patch" | "minor" | "major" | null;
+  recommendedBump: 'patch' | 'minor' | 'major' | null;
   hasBreaking: boolean;
   hasFeature: boolean;
 }
@@ -20,7 +20,7 @@ const CONVENTIONAL_SUBJECT_PATTERN = /^([a-z][a-z0-9-]*)(?:\(([^)]*)\))?(!)?:\s*
 
 const BREAKING_FOOTER_PATTERN = /^(?:BREAKING CHANGE|BREAKING-CHANGE):\s*/m;
 
-const VISIBLE_TYPES = new Set(["feat", "fix", "perf", "refactor", "docs"]);
+const VISIBLE_TYPES = new Set(['feat', 'fix', 'perf', 'refactor', 'docs']);
 
 function isVisibleCommit(type: string, scope: string | undefined, isBreaking: boolean): boolean {
   if (isBreaking) {
@@ -31,7 +31,7 @@ function isVisibleCommit(type: string, scope: string | undefined, isBreaking: bo
     return true;
   }
 
-  return type === "chore" && scope === "deps";
+  return type === 'chore' && scope === 'deps';
 }
 
 function resolveRecommendedBump(
@@ -39,20 +39,20 @@ function resolveRecommendedBump(
   hasBreaking: boolean,
   hasFeature: boolean,
   majorVersion: number,
-): "patch" | "minor" | "major" | null {
+): 'patch' | 'minor' | 'major' | null {
   if (visibleCount === 0) {
     return null;
   }
 
   if (hasBreaking) {
-    return majorVersion === 0 ? "minor" : "major";
+    return majorVersion === 0 ? 'minor' : 'major';
   }
 
   if (hasFeature) {
-    return "minor";
+    return 'minor';
   }
 
-  return "patch";
+  return 'patch';
 }
 
 /** Classify Conventional Commits and recommend the next SemVer bump (`0.x` breaking bumps `minor`). */
@@ -76,7 +76,7 @@ export function classifyCommits(
 
     const commitType = match[1];
     const commitScope = match[2];
-    const hasBang = match[3] === "!";
+    const hasBang = match[3] === '!';
     const isBreaking = hasBang || BREAKING_FOOTER_PATTERN.test(commit.body);
 
     if (commitType === undefined || !isVisibleCommit(commitType, commitScope, isBreaking)) {
@@ -90,7 +90,7 @@ export function classifyCommits(
       hasBreaking = true;
     }
 
-    if (commitType === "feat") {
+    if (commitType === 'feat') {
       hasFeature = true;
     }
   }

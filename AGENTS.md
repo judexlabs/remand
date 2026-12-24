@@ -34,12 +34,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 pnpm --filter @judexlabs/remand-lint build
 pnpm --filter @judexlabs/remand-lint test
-pnpm exec vp lint
+pnpm lint
+pnpm format
 cargo run --bin remand -- test
 cargo run --bin remand -- check --mode agent --require-evidence
 ```
 
-- Always build `@judexlabs/remand-lint` before running `vp lint` or `remand check`, because presets load the built bundle (`dist/index.js`).
+- Always build `@judexlabs/remand-lint` before running `pnpm lint` (`vp check --deny-warnings`) or `remand check`, because presets load the built bundle (`dist/index.js`).
+- Git pre-commit hook (`.vite-hooks/pre-commit`) runs `vp staged`, executing `vp check --fix` on staged `*.{ts,tsx,js,jsx,mjs,json}` files. Enable it locally with `pnpm exec vp hooks enable`.
 - Do not add inline suppressions or `WAIVER(...)` comments in `--mode agent`.
 
 ### Release & Changelog

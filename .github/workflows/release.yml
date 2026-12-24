@@ -3,8 +3,8 @@ name: Release
 on:
   push:
     tags:
-      - "remand@*"
-      - "@judexlabs/remand-lint@*"
+      - 'remand@*'
+      - '@judexlabs/remand-lint@*'
 
 permissions: {}
 
@@ -36,8 +36,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26"
-          cache: "pnpm"
+          node-version: '26'
+          cache: 'pnpm'
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -53,7 +53,7 @@ jobs:
           pnpm build
           pnpm typecheck
           pnpm test
-          pnpm exec vp lint
+          pnpm lint
 
       - name: Check whether version is already published on npm
         id: check_published
@@ -89,7 +89,7 @@ jobs:
       - name: Publish package with npm Trusted Publishing (OIDC)
         if: steps.check_published.outputs.already_published == 'false'
         env:
-          NODE_AUTH_TOKEN: ""
+          NODE_AUTH_TOKEN: ''
           PKG_NAME: ${{ steps.verify.outputs.package_name }}
           DIST_TAG: ${{ steps.verify.outputs.dist_tag }}
         run: |
@@ -113,7 +113,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version: '26'
           package-manager-cache: false
 
       - name: Extract release notes from CHANGELOG.md
@@ -158,7 +158,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version: '26'
           package-manager-cache: false
 
       - name: Verify release tag, manifests, catalog parity, and changelog
@@ -387,7 +387,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: "26"
+          node-version: '26'
           package-manager-cache: false
 
       - name: Download binary artifacts

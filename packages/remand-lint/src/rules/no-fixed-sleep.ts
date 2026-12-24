@@ -1,7 +1,7 @@
-import { formatRuleMessage } from "../catalog.js";
-import { getMemberChain, unwrapExpression } from "../lib/ast.js";
-import { createFakeTimerTracker } from "../lib/fake-timers.js";
-import { traceExportedHelper } from "../lib/resolver.js";
+import { formatRuleMessage } from '../catalog.js';
+import { getMemberChain, unwrapExpression } from '../lib/ast.js';
+import { createFakeTimerTracker } from '../lib/fake-timers.js';
+import { traceExportedHelper } from '../lib/resolver.js';
 import {
   collectImportDeclaration,
   getRuleFilename,
@@ -10,22 +10,22 @@ import {
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
-import { classifyDirectSleepCall, classifyExportedHelperSleep } from "../lib/sleep.js";
-import { isTestOrFixtureFile } from "../lib/test-context.js";
+} from '../lib/rule-utils.js';
+import { classifyDirectSleepCall, classifyExportedHelperSleep } from '../lib/sleep.js';
+import { isTestOrFixtureFile } from '../lib/test-context.js';
 
 const TIMERS_MODULE_RE = /^(?:node:)?timers(?:\/promises)?$/;
 
 function isNonTimerSleepKind(kind: ReturnType<typeof classifyExportedHelperSleep>): boolean {
-  return kind === "playwright" || kind === "wallclock";
+  return kind === 'playwright' || kind === 'wallclock';
 }
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
       description:
-        "Disallow fixed wall-clock sleeps in tests, including helpers imported via relative paths or tsconfig aliases.",
+        'Disallow fixed wall-clock sleeps in tests, including helpers imported via relative paths or tsconfig aliases.',
     },
     schema: [],
   },
@@ -41,10 +41,10 @@ const rule: RuleModule = {
     const traceCache = new Map<string, boolean>();
 
     const isSleepHelper = (source: string, exportName: string, nonTimerOnly: boolean): boolean => {
-      if (source.startsWith("node:") || TIMERS_MODULE_RE.test(source)) {
+      if (source.startsWith('node:') || TIMERS_MODULE_RE.test(source)) {
         return false;
       }
-      const key = `${nonTimerOnly ? "nontimer" : "any"}\0${source}\0${exportName}`;
+      const key = `${nonTimerOnly ? 'nontimer' : 'any'}\0${source}\0${exportName}`;
       const cached = traceCache.get(key);
       if (cached !== undefined) {
         return cached;
@@ -71,40 +71,40 @@ const rule: RuleModule = {
       FunctionDeclaration: fakeTimers.visitors.FunctionDeclaration,
       FunctionExpression: fakeTimers.visitors.FunctionExpression,
       ArrowFunctionExpression: fakeTimers.visitors.ArrowFunctionExpression,
-      "FunctionDeclaration:exit": fakeTimers.visitors["FunctionDeclaration:exit"],
-      "FunctionExpression:exit": fakeTimers.visitors["FunctionExpression:exit"],
-      "ArrowFunctionExpression:exit": fakeTimers.visitors["ArrowFunctionExpression:exit"],
+      'FunctionDeclaration:exit': fakeTimers.visitors['FunctionDeclaration:exit'],
+      'FunctionExpression:exit': fakeTimers.visitors['FunctionExpression:exit'],
+      'ArrowFunctionExpression:exit': fakeTimers.visitors['ArrowFunctionExpression:exit'],
       CallExpression(node: RuleNode) {
         fakeTimers.visitors.CallExpression(node);
 
         const directKind = classifyDirectSleepCall(node, namedImports, namespaceImports);
-        if (directKind === "playwright") {
+        if (directKind === 'playwright') {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-fixed-sleep",
-              "Avoid fixed Playwright wait or networkidle delay in tests.",
+              'no-fixed-sleep',
+              'Avoid fixed Playwright wait or networkidle delay in tests.',
             ),
           });
           return;
         }
-        if (directKind === "wallclock") {
+        if (directKind === 'wallclock') {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-fixed-sleep",
-              "Avoid fixed wall-clock sleep (not controlled by fake timers).",
+              'no-fixed-sleep',
+              'Avoid fixed wall-clock sleep (not controlled by fake timers).',
             ),
           });
           return;
         }
-        if (directKind === "timer") {
+        if (directKind === 'timer') {
           if (!fakeTimers.isActive()) {
             context.report({
               node,
               message: formatRuleMessage(
-                "no-fixed-sleep",
-                "Avoid fixed wall-clock sleep outside fake timers.",
+                'no-fixed-sleep',
+                'Avoid fixed wall-clock sleep outside fake timers.',
               ),
             });
           }
@@ -115,7 +115,7 @@ const rule: RuleModule = {
           return;
         }
 
-        const callee = unwrapExpression(node["callee"]);
+        const callee = unwrapExpression(node['callee']);
         const chain = getMemberChain(callee);
         if (!chain || chain.length === 0) {
           return;
@@ -132,7 +132,7 @@ const rule: RuleModule = {
             context.report({
               node,
               message: formatRuleMessage(
-                "no-fixed-sleep",
+                'no-fixed-sleep',
                 `Imported helper \`${first}()\` performs a fixed sleep (${binding.source}).`,
               ),
             });
@@ -146,7 +146,7 @@ const rule: RuleModule = {
             context.report({
               node,
               message: formatRuleMessage(
-                "no-fixed-sleep",
+                'no-fixed-sleep',
                 `Imported helper \`${first}.${chain[1]}()\` performs a fixed sleep (${nsSource}).`,
               ),
             });

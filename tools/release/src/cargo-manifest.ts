@@ -1,9 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
-import { parseSemver } from "./semver.ts";
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseSemver } from './semver.ts';
 
 /** Internal workspace library crates whose versions stay locked to the CLI workspace version. */
-export const INTERNAL_CRATES = ["remand-core", "remand-guards", "remand-adapters"] as const;
+export const INTERNAL_CRATES = ['remand-core', 'remand-guards', 'remand-adapters'] as const;
 
 /** Parsed workspace and internal crate dependency versions from root `Cargo.toml`. */
 export interface CargoWorkspaceVersions {
@@ -17,11 +17,11 @@ const INLINE_DEP_PATTERN = /^(\s*)([A-Za-z0-9_-]+)(\s*=\s*\{)([^}]*)(\}.*)$/;
 const INLINE_VERSION_FIELD_PATTERN = /(\bversion\s*=\s*")([^"]*)(")/;
 
 function stripLeadingCr(line: string): string {
-  return line.endsWith("\r") ? line.slice(0, -1) : line;
+  return line.endsWith('\r') ? line.slice(0, -1) : line;
 }
 
 function getLineEnding(line: string): string {
-  return line.endsWith("\r") ? "\r" : "";
+  return line.endsWith('\r') ? '\r' : '';
 }
 
 function isInternalCrate(name: string): boolean {
@@ -30,8 +30,8 @@ function isInternalCrate(name: string): boolean {
 
 /** Read `[workspace.package].version` and internal `[workspace.dependencies]` versions. */
 export function readCargoWorkspaceVersions(tomlText: string): CargoWorkspaceVersions {
-  const lines = tomlText.split("\n");
-  let section = "";
+  const lines = tomlText.split('\n');
+  let section = '';
   let workspaceVersion: string | undefined;
   const internalDeps: Record<string, string> = {};
 
@@ -39,11 +39,11 @@ export function readCargoWorkspaceVersions(tomlText: string): CargoWorkspaceVers
     const line = stripLeadingCr(rawLine);
     const headerMatch = SECTION_HEADER_PATTERN.exec(line);
     if (headerMatch !== null) {
-      section = headerMatch[1]?.trim() ?? "";
+      section = headerMatch[1]?.trim() ?? '';
       continue;
     }
 
-    if (section === "workspace.package") {
+    if (section === 'workspace.package') {
       const verMatch = WORKSPACE_VERSION_PATTERN.exec(line);
       if (verMatch !== null && verMatch[2] !== undefined) {
         workspaceVersion = verMatch[2];
@@ -51,7 +51,7 @@ export function readCargoWorkspaceVersions(tomlText: string): CargoWorkspaceVers
       continue;
     }
 
-    if (section === "workspace.dependencies") {
+    if (section === 'workspace.dependencies') {
       const depMatch = INLINE_DEP_PATTERN.exec(line);
       const depName = depMatch?.[2];
       const depBody = depMatch?.[4];
@@ -65,7 +65,7 @@ export function readCargoWorkspaceVersions(tomlText: string): CargoWorkspaceVers
   }
 
   if (workspaceVersion === undefined) {
-    throw new Error("Missing `[workspace.package].version` in Cargo.toml.");
+    throw new Error('Missing `[workspace.package].version` in Cargo.toml.');
   }
 
   for (const crateName of INTERNAL_CRATES) {
@@ -83,8 +83,8 @@ export function readCargoWorkspaceVersions(tomlText: string): CargoWorkspaceVers
 export function updateCargoWorkspaceVersions(tomlText: string, nextVersion: string): string {
   parseSemver(nextVersion);
 
-  const lines = tomlText.split("\n");
-  let section = "";
+  const lines = tomlText.split('\n');
+  let section = '';
   let updatedWorkspaceVersion = false;
   const updatedDeps = new Set<string>();
 
@@ -93,11 +93,11 @@ export function updateCargoWorkspaceVersions(tomlText: string, nextVersion: stri
     const line = stripLeadingCr(rawLine);
     const headerMatch = SECTION_HEADER_PATTERN.exec(line);
     if (headerMatch !== null) {
-      section = headerMatch[1]?.trim() ?? "";
+      section = headerMatch[1]?.trim() ?? '';
       return rawLine;
     }
 
-    if (section === "workspace.package") {
+    if (section === 'workspace.package') {
       const verMatch = WORKSPACE_VERSION_PATTERN.exec(line);
       if (verMatch !== null && verMatch[1] !== undefined && verMatch[3] !== undefined) {
         updatedWorkspaceVersion = true;
@@ -106,7 +106,7 @@ export function updateCargoWorkspaceVersions(tomlText: string, nextVersion: stri
       return rawLine;
     }
 
-    if (section === "workspace.dependencies") {
+    if (section === 'workspace.dependencies') {
       const depMatch = INLINE_DEP_PATTERN.exec(line);
       const depName = depMatch?.[2];
       const depBody = depMatch?.[4];
@@ -132,7 +132,7 @@ export function updateCargoWorkspaceVersions(tomlText: string, nextVersion: stri
   });
 
   if (!updatedWorkspaceVersion) {
-    throw new Error("Missing `[workspace.package].version` in Cargo.toml.");
+    throw new Error('Missing `[workspace.package].version` in Cargo.toml.');
   }
 
   for (const crateName of INTERNAL_CRATES) {
@@ -141,7 +141,7 @@ export function updateCargoWorkspaceVersions(tomlText: string, nextVersion: stri
     }
   }
 
-  return rewritten.join("\n");
+  return rewritten.join('\n');
 }
 
 /** Assert that root `Cargo.toml` workspace and internal crate versions all equal `expectedVersion`. */
@@ -158,7 +158,7 @@ export function verifyCargoWorkspaceVersions(tomlText: string, expectedVersion: 
     const depVersion = internalDeps[crateName];
     if (depVersion !== expectedVersion) {
       throw new Error(
-        `Version mismatch in Cargo.toml [workspace.dependencies].${crateName}: expected ${expectedVersion}, found ${depVersion ?? "missing"}.`,
+        `Version mismatch in Cargo.toml [workspace.dependencies].${crateName}: expected ${expectedVersion}, found ${depVersion ?? 'missing'}.`,
       );
     }
   }
@@ -166,15 +166,15 @@ export function verifyCargoWorkspaceVersions(tomlText: string, expectedVersion: 
 
 /** Verify that `catalog/rules.json` and `crates/remand-core/catalog/rules.json` are byte-identical. */
 export function verifyCatalogParity(cwd: string): void {
-  const canonicalPath = path.join(cwd, "catalog/rules.json");
-  const mirrorPath = path.join(cwd, "crates/remand-core/catalog/rules.json");
+  const canonicalPath = path.join(cwd, 'catalog/rules.json');
+  const mirrorPath = path.join(cwd, 'crates/remand-core/catalog/rules.json');
 
   if (!fs.existsSync(canonicalPath)) {
-    throw new Error("Missing canonical catalog/rules.json.");
+    throw new Error('Missing canonical catalog/rules.json.');
   }
 
   if (!fs.existsSync(mirrorPath)) {
-    throw new Error("Missing mirror crates/remand-core/catalog/rules.json.");
+    throw new Error('Missing mirror crates/remand-core/catalog/rules.json.');
   }
 
   const canonical = fs.readFileSync(canonicalPath);
@@ -182,7 +182,7 @@ export function verifyCatalogParity(cwd: string): void {
 
   if (!canonical.equals(mirror)) {
     throw new Error(
-      "Catalog parity mismatch: crates/remand-core/catalog/rules.json differs from catalog/rules.json.",
+      'Catalog parity mismatch: crates/remand-core/catalog/rules.json differs from catalog/rules.json.',
     );
   }
 }

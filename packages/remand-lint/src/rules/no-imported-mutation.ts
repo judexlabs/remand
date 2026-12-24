@@ -1,5 +1,5 @@
-import { formatRuleMessage } from "../catalog.js";
-import { getMemberChain, unwrapExpression, type EstreeNode } from "../lib/ast.js";
+import { formatRuleMessage } from '../catalog.js';
+import { getMemberChain, unwrapExpression, type EstreeNode } from '../lib/ast.js';
 import {
   collectImportDeclaration,
   getRootIdentifierName,
@@ -9,48 +9,48 @@ import {
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
-import { isTestOrFixtureFile } from "../lib/test-context.js";
+} from '../lib/rule-utils.js';
+import { isTestOrFixtureFile } from '../lib/test-context.js';
 
 const MUTATING_METHODS = new Set([
-  "push",
-  "pop",
-  "shift",
-  "unshift",
-  "splice",
-  "sort",
-  "reverse",
-  "fill",
-  "copyWithin",
-  "set",
-  "delete",
-  "clear",
-  "add",
+  'push',
+  'pop',
+  'shift',
+  'unshift',
+  'splice',
+  'sort',
+  'reverse',
+  'fill',
+  'copyWithin',
+  'set',
+  'delete',
+  'clear',
+  'add',
 ]);
 
-const OBJECT_MUTATORS = new Set(["assign", "defineProperty", "defineProperties", "setPrototypeOf"]);
-const REFLECT_MUTATORS = new Set(["defineProperty", "set", "deleteProperty"]);
+const OBJECT_MUTATORS = new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']);
+const REFLECT_MUTATORS = new Set(['defineProperty', 'set', 'deleteProperty']);
 
 function collectPatternNames(pattern: unknown, target: Set<string>): void {
-  if (!pattern || typeof pattern !== "object") {
+  if (!pattern || typeof pattern !== 'object') {
     return;
   }
   const rec = pattern as EstreeNode;
-  if (rec.type === "Identifier" && typeof rec["name"] === "string") {
-    target.add(rec["name"]);
-  } else if (rec.type === "AssignmentPattern") {
-    collectPatternNames(rec["left"], target);
-  } else if (rec.type === "RestElement") {
-    collectPatternNames(rec["argument"], target);
-  } else if (rec.type === "ArrayPattern" && Array.isArray(rec["elements"])) {
-    for (const el of rec["elements"]) {
+  if (rec.type === 'Identifier' && typeof rec['name'] === 'string') {
+    target.add(rec['name']);
+  } else if (rec.type === 'AssignmentPattern') {
+    collectPatternNames(rec['left'], target);
+  } else if (rec.type === 'RestElement') {
+    collectPatternNames(rec['argument'], target);
+  } else if (rec.type === 'ArrayPattern' && Array.isArray(rec['elements'])) {
+    for (const el of rec['elements']) {
       collectPatternNames(el, target);
     }
-  } else if (rec.type === "ObjectPattern" && Array.isArray(rec["properties"])) {
-    for (const prop of rec["properties"]) {
-      if (prop && typeof prop === "object") {
+  } else if (rec.type === 'ObjectPattern' && Array.isArray(rec['properties'])) {
+    for (const prop of rec['properties']) {
+      if (prop && typeof prop === 'object') {
         const p = prop as EstreeNode;
-        collectPatternNames(p.type === "RestElement" ? p["argument"] : p["value"], target);
+        collectPatternNames(p.type === 'RestElement' ? p['argument'] : p['value'], target);
       }
     }
   }
@@ -59,16 +59,16 @@ function collectPatternNames(pattern: unknown, target: Set<string>): void {
 function isRequireCall(node: unknown): boolean {
   const target = unwrapExpression(node);
   return (
-    target?.type === "CallExpression" && getMemberChain(target["callee"])?.join(".") === "require"
+    target?.type === 'CallExpression' && getMemberChain(target['callee'])?.join('.') === 'require'
   );
 }
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
       description:
-        "Disallow mutating imported module bindings or objects inside test and fixture files.",
+        'Disallow mutating imported module bindings or objects inside test and fixture files.',
     },
     schema: [],
   },
@@ -106,8 +106,8 @@ const rule: RuleModule = {
 
     const enterFn = (node: RuleNode): void => {
       pushScope();
-      if (Array.isArray(node["params"])) {
-        for (const param of node["params"]) {
+      if (Array.isArray(node['params'])) {
+        for (const param of node['params']) {
           addLocal(param);
         }
       }
@@ -117,7 +117,7 @@ const rule: RuleModule = {
       context.report({
         node,
         message: formatRuleMessage(
-          "no-imported-mutation",
+          'no-imported-mutation',
           `Mutating imported binding \`${rootName}\` leaks cross-test state.`,
         ),
       });
@@ -142,63 +142,63 @@ const rule: RuleModule = {
       FunctionDeclaration: enterFn,
       FunctionExpression: enterFn,
       ArrowFunctionExpression: enterFn,
-      "FunctionDeclaration:exit": popScope,
-      "FunctionExpression:exit": popScope,
-      "ArrowFunctionExpression:exit": popScope,
+      'FunctionDeclaration:exit': popScope,
+      'FunctionExpression:exit': popScope,
+      'ArrowFunctionExpression:exit': popScope,
       BlockStatement: pushScope,
-      "BlockStatement:exit": popScope,
+      'BlockStatement:exit': popScope,
       CatchClause(node: RuleNode) {
         pushScope();
-        addLocal(node["param"]);
+        addLocal(node['param']);
       },
-      "CatchClause:exit": popScope,
+      'CatchClause:exit': popScope,
       VariableDeclarator(node: RuleNode) {
-        if (localScopes.length === 0 && isRequireCall(node["init"])) {
-          collectPatternNames(node["id"], importedNames);
+        if (localScopes.length === 0 && isRequireCall(node['init'])) {
+          collectPatternNames(node['id'], importedNames);
           return;
         }
-        addLocal(node["id"]);
+        addLocal(node['id']);
       },
       AssignmentExpression(node: RuleNode) {
-        const left = unwrapExpression(node["left"]);
-        if (left?.type === "MemberExpression") {
-          const root = isImportedRoot(left["object"]);
+        const left = unwrapExpression(node['left']);
+        if (left?.type === 'MemberExpression') {
+          const root = isImportedRoot(left['object']);
           if (root !== null) {
             report(node, root);
           }
         }
       },
       UpdateExpression(node: RuleNode) {
-        const arg = unwrapExpression(node["argument"]);
-        if (arg?.type === "MemberExpression") {
-          const root = isImportedRoot(arg["object"]);
+        const arg = unwrapExpression(node['argument']);
+        if (arg?.type === 'MemberExpression') {
+          const root = isImportedRoot(arg['object']);
           if (root !== null) {
             report(node, root);
           }
         }
       },
       UnaryExpression(node: RuleNode) {
-        if (node["operator"] !== "delete") {
+        if (node['operator'] !== 'delete') {
           return;
         }
-        const arg = unwrapExpression(node["argument"]);
-        if (arg?.type === "MemberExpression") {
-          const root = isImportedRoot(arg["object"]);
+        const arg = unwrapExpression(node['argument']);
+        if (arg?.type === 'MemberExpression') {
+          const root = isImportedRoot(arg['object']);
           if (root !== null) {
             report(node, root);
           }
         }
       },
       CallExpression(node: RuleNode) {
-        const callee = unwrapExpression(node["callee"]);
-        const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
+        const callee = unwrapExpression(node['callee']);
+        const args = Array.isArray(node['arguments']) ? node['arguments'] : [];
         const chain = getMemberChain(callee);
 
         if (
           chain !== null &&
           chain.length === 2 &&
-          ((chain[0] === "Object" && chain[1] !== undefined && OBJECT_MUTATORS.has(chain[1])) ||
-            (chain[0] === "Reflect" && chain[1] !== undefined && REFLECT_MUTATORS.has(chain[1])))
+          ((chain[0] === 'Object' && chain[1] !== undefined && OBJECT_MUTATORS.has(chain[1])) ||
+            (chain[0] === 'Reflect' && chain[1] !== undefined && REFLECT_MUTATORS.has(chain[1])))
         ) {
           const root = args[0] !== undefined ? isImportedRoot(args[0]) : null;
           if (root !== null) {
@@ -207,12 +207,12 @@ const rule: RuleModule = {
           return;
         }
 
-        if (callee?.type === "MemberExpression") {
-          const prop = callee["property"] as Record<string, unknown> | undefined;
+        if (callee?.type === 'MemberExpression') {
+          const prop = callee['property'] as Record<string, unknown> | undefined;
           const method =
-            !callee["computed"] && prop?.["type"] === "Identifier" ? prop["name"] : null;
-          if (typeof method === "string" && MUTATING_METHODS.has(method)) {
-            const root = isImportedRoot(callee["object"]);
+            !callee['computed'] && prop?.['type'] === 'Identifier' ? prop['name'] : null;
+          if (typeof method === 'string' && MUTATING_METHODS.has(method)) {
+            const root = isImportedRoot(callee['object']);
             if (root !== null) {
               report(node, root);
             }

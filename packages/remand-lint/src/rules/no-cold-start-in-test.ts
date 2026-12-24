@@ -1,5 +1,5 @@
-import { formatRuleMessage } from "../catalog.js";
-import { getMemberChain } from "../lib/ast.js";
+import { formatRuleMessage } from '../catalog.js';
+import { getMemberChain } from '../lib/ast.js';
 import {
   collectImportDeclaration,
   getCallbackArg,
@@ -10,30 +10,30 @@ import {
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
-import { isTestOrFixtureFile } from "../lib/test-context.js";
+} from '../lib/rule-utils.js';
+import { isTestOrFixtureFile } from '../lib/test-context.js';
 
 const CHILD_PROCESS_MODULE_RE = /^(?:node:)?child_process$/;
 const CHILD_PROCESS_METHODS = new Set([
-  "spawn",
-  "spawnSync",
-  "exec",
-  "execSync",
-  "execFile",
-  "execFileSync",
-  "fork",
+  'spawn',
+  'spawnSync',
+  'exec',
+  'execSync',
+  'execFile',
+  'execFileSync',
+  'fork',
 ]);
 const BARE_CHILD_PROCESS_NAMES = new Set([
-  "spawn",
-  "spawnSync",
-  "execFile",
-  "execFileSync",
-  "fork",
+  'spawn',
+  'spawnSync',
+  'execFile',
+  'execFileSync',
+  'fork',
 ]);
-const BROWSER_MODULES = new Set(["playwright", "playwright-core", "@playwright/test"]);
-const BROWSER_ENGINES = new Set(["chromium", "firefox", "webkit"]);
-const PUPPETEER_MODULES = new Set(["puppeteer", "puppeteer-core"]);
-const LAUNCH_METHODS = new Set(["launch", "launchPersistentContext"]);
+const BROWSER_MODULES = new Set(['playwright', 'playwright-core', '@playwright/test']);
+const BROWSER_ENGINES = new Set(['chromium', 'firefox', 'webkit']);
+const PUPPETEER_MODULES = new Set(['puppeteer', 'puppeteer-core']);
+const LAUNCH_METHODS = new Set(['launch', 'launchPersistentContext']);
 
 function detectColdStart(
   chain: readonly string[],
@@ -54,11 +54,11 @@ function detectColdStart(
       ) {
         return `${binding.importedName}()`;
       }
-      if (PUPPETEER_MODULES.has(binding.source) && binding.importedName === "launch") {
-        return "puppeteer.launch()";
+      if (PUPPETEER_MODULES.has(binding.source) && binding.importedName === 'launch') {
+        return 'puppeteer.launch()';
       }
-      if (binding.source === "vite" && binding.importedName === "build") {
-        return "vite.build()";
+      if (binding.source === 'vite' && binding.importedName === 'build') {
+        return 'vite.build()';
       }
       return null;
     }
@@ -74,10 +74,10 @@ function detectColdStart(
       if (CHILD_PROCESS_MODULE_RE.test(nsSource) && CHILD_PROCESS_METHODS.has(second)) {
         return `${first}.${second}()`;
       }
-      if (nsSource === "vite" && second === "build") {
+      if (nsSource === 'vite' && second === 'build') {
         return `${first}.build()`;
       }
-      if (PUPPETEER_MODULES.has(nsSource) && second === "launch") {
+      if (PUPPETEER_MODULES.has(nsSource) && second === 'launch') {
         return `${first}.launch()`;
       }
     }
@@ -93,14 +93,14 @@ function detectColdStart(
       }
       if (
         PUPPETEER_MODULES.has(binding.source) &&
-        binding.importedName === "default" &&
-        second === "launch"
+        binding.importedName === 'default' &&
+        second === 'launch'
       ) {
-        return "puppeteer.launch()";
+        return 'puppeteer.launch()';
       }
       if (
         CHILD_PROCESS_MODULE_RE.test(binding.source) &&
-        binding.importedName === "default" &&
+        binding.importedName === 'default' &&
         CHILD_PROCESS_METHODS.has(second)
       ) {
         return `${first}.${second}()`;
@@ -111,11 +111,11 @@ function detectColdStart(
     if (BROWSER_ENGINES.has(first) && LAUNCH_METHODS.has(second)) {
       return `${first}.${second}()`;
     }
-    if (first === "puppeteer" && second === "launch") {
-      return "puppeteer.launch()";
+    if (first === 'puppeteer' && second === 'launch') {
+      return 'puppeteer.launch()';
     }
-    if (first === "vite" && second === "build") {
-      return "vite.build()";
+    if (first === 'vite' && second === 'build') {
+      return 'vite.build()';
     }
   }
 
@@ -124,10 +124,10 @@ function detectColdStart(
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
       description:
-        "Disallow spawning child processes, launching browsers, or running builds inside individual test bodies.",
+        'Disallow spawning child processes, launching browsers, or running builds inside individual test bodies.',
     },
     schema: [],
   },
@@ -163,9 +163,9 @@ const rule: RuleModule = {
       FunctionDeclaration: enterFn,
       FunctionExpression: enterFn,
       ArrowFunctionExpression: enterFn,
-      "FunctionDeclaration:exit": exitFn,
-      "FunctionExpression:exit": exitFn,
-      "ArrowFunctionExpression:exit": exitFn,
+      'FunctionDeclaration:exit': exitFn,
+      'FunctionExpression:exit': exitFn,
+      'ArrowFunctionExpression:exit': exitFn,
       CallExpression(node: RuleNode) {
         if (isSingleTestCall(node)) {
           const cb = getCallbackArg(node);
@@ -177,7 +177,7 @@ const rule: RuleModule = {
         if (testBodyDepth === 0) {
           return;
         }
-        const chain = getMemberChain(node["callee"]);
+        const chain = getMemberChain(node['callee']);
         if (!chain) {
           return;
         }
@@ -186,7 +186,7 @@ const rule: RuleModule = {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-cold-start-in-test",
+              'no-cold-start-in-test',
               `Cold-start operation \`${hit}\` runs inside a test body.`,
             ),
           });

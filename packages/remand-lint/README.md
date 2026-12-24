@@ -22,8 +22,8 @@ Available JSON presets:
 - `@judexlabs/remand-lint/oxlint/all`
 
 ```ts
-import { defineConfig } from "vite-plus";
-import remandLintStrict from "@judexlabs/remand-lint/oxlint/strict" with { type: "json" };
+import { defineConfig } from 'vite-plus';
+import remandLintStrict from '@judexlabs/remand-lint/oxlint/strict' with { type: 'json' };
 
 export default defineConfig({
   lint: {
@@ -35,7 +35,7 @@ export default defineConfig({
 ### ESLint v9+ Flat Config
 
 ```js
-import { recommended, strict, layout, all } from "@judexlabs/remand-lint/eslint";
+import { recommended, strict, layout, all } from '@judexlabs/remand-lint/eslint';
 
 export default [strict];
 ```

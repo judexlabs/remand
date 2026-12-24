@@ -1,41 +1,41 @@
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { parseSemver } from "./semver.ts";
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseSemver } from './semver.ts';
 
 /** Default GitHub compare base URL for synthesized Remand changelog sections. */
-export const DEFAULT_COMPARE_BASE_URL = "https://github.com/judexlabs/remand/compare";
+export const DEFAULT_COMPARE_BASE_URL = 'https://github.com/judexlabs/remand/compare';
 
 const NEXT_SECTION_PATTERN = /^## \[/;
 
 const SUBSECTION_PATTERN = /^### /;
 
 function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function buildVersionHeadingPattern(version: string): RegExp {
   return new RegExp(`^## \\[${escapeRegExp(version)}\\](?:\\([^)]+\\))? - \\d{4}-\\d{2}-\\d{2}$`);
 }
 
-function resolveCliffBin(cwd: string, cliffBin?: string | undefined): string {
+function resolveCliffBin(cwd: string, cliffBin?: string): string {
   if (cliffBin !== undefined && cliffBin.length > 0) {
     return cliffBin;
   }
 
-  const localBin = path.join(cwd, "node_modules", ".bin", "git-cliff");
+  const localBin = path.join(cwd, 'node_modules', '.bin', 'git-cliff');
 
   if (fs.existsSync(localBin)) {
     return localBin;
   }
 
-  return "git-cliff";
+  return 'git-cliff';
 }
 
 function formatBulletLine(note: string): string {
   const trimmed = note.trim();
 
-  return trimmed.startsWith("- ") ? trimmed : `- ${trimmed}`;
+  return trimmed.startsWith('- ') ? trimmed : `- ${trimmed}`;
 }
 
 function formatVersionHeading(options: {
@@ -46,7 +46,7 @@ function formatVersionHeading(options: {
   compareBaseUrl?: string | undefined;
 }): string {
   if (options.prevTag !== null && options.prevTag.length > 0) {
-    const baseUrl = (options.compareBaseUrl ?? DEFAULT_COMPARE_BASE_URL).replace(/\/+$/, "");
+    const baseUrl = (options.compareBaseUrl ?? DEFAULT_COMPARE_BASE_URL).replace(/\/+$/, '');
 
     return `## [${options.version}](${baseUrl}/${options.prevTag}...${options.nextTag}) - ${options.date}`;
   }
@@ -57,7 +57,7 @@ function formatVersionHeading(options: {
 function trimTrailingEmptyLines(lines: readonly string[]): string[] {
   let end = lines.length;
 
-  while (end > 0 && lines[end - 1]?.trim() === "") {
+  while (end > 0 && lines[end - 1]?.trim() === '') {
     end -= 1;
   }
 
@@ -79,7 +79,7 @@ function findSectionEnd(lines: readonly string[], sectionStart: number): number 
 function findLastContentIndex(lines: readonly string[], start: number, end: number): number {
   let index = end - 1;
 
-  while (index > start && lines[index]?.trim() === "") {
+  while (index > start && lines[index]?.trim() === '') {
     index -= 1;
   }
 
@@ -116,26 +116,26 @@ function injectIntoExistingSection(
     }
 
     const insertAfter = findLastContentIndex(lines, subStart, subEnd);
-    const insertion = insertAfter === subStart ? ["", bulletLine] : [bulletLine];
+    const insertion = insertAfter === subStart ? ['', bulletLine] : [bulletLine];
 
     return [...lines.slice(0, insertAfter + 1), ...insertion, ...lines.slice(insertAfter + 1)].join(
-      "\n",
+      '\n',
     );
   }
 
   const insertAfter = findLastContentIndex(lines, sectionStart, sectionEnd);
   const hasFollowingSection = sectionEnd < lines.length;
-  const trailing = hasFollowingSection || lines[lines.length - 1] === "" ? [""] : [];
+  const trailing = hasFollowingSection || lines[lines.length - 1] === '' ? [''] : [];
 
   return [
     ...lines.slice(0, insertAfter + 1),
-    "",
+    '',
     subheading,
-    "",
+    '',
     bulletLine,
     ...trailing,
     ...lines.slice(sectionEnd),
-  ].join("\n");
+  ].join('\n');
 }
 
 /** Build the git-cliff `--tag-pattern` regex matching `<packageName>@<semver>`. */
@@ -160,29 +160,29 @@ export function renderChangelog(options: {
   const bin = resolveCliffBin(options.cwd, options.cliffBin);
 
   const args = [
-    "--config",
+    '--config',
     options.configPath,
-    "--tag-pattern",
+    '--tag-pattern',
     buildTagPattern(options.packageName),
   ];
 
   for (const includePath of options.includePaths) {
-    args.push("--include-path", includePath);
+    args.push('--include-path', includePath);
   }
 
   if (options.isInitial) {
-    args.push("--tag", options.nextTag);
+    args.push('--tag', options.nextTag);
 
     if (!options.dryRun) {
-      args.push("--output", options.changelogPath);
+      args.push('--output', options.changelogPath);
     }
   } else {
-    args.push("--unreleased", "--tag", options.nextTag);
+    args.push('--unreleased', '--tag', options.nextTag);
 
     if (options.dryRun) {
-      args.push("--strip", "header");
+      args.push('--strip', 'header');
     } else {
-      args.push("--prepend", options.changelogPath);
+      args.push('--prepend', options.changelogPath);
     }
   }
 
@@ -194,15 +194,15 @@ export function renderChangelog(options: {
 
   const stdout = execFileSync(bin, args, {
     cwd: options.cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
   });
 
   if (options.dryRun) {
     return stdout;
   }
 
-  return fs.readFileSync(resolvedChangelogPath, "utf8");
+  return fs.readFileSync(resolvedChangelogPath, 'utf8');
 }
 
 /** Insert or append a release note bullet under the given version section of a changelog. */
@@ -214,19 +214,19 @@ export function injectReleaseNote(
     prevTag: string | null;
     date: string;
     note: string;
-    heading?: "Dependencies" | "Notes" | undefined;
+    heading?: 'Dependencies' | 'Notes' | undefined;
     compareBaseUrl?: string | undefined;
   },
 ): string {
-  const heading = options.heading ?? "Notes";
+  const heading = options.heading ?? 'Notes';
   const bulletLine = formatBulletLine(options.note);
-  const normalized = markdown.replace(/\r\n/g, "\n");
+  const normalized = markdown.replace(/\r\n/g, '\n');
 
   if (normalized.trim().length === 0) {
-    return `${[formatVersionHeading(options), "", `### ${heading}`, "", bulletLine].join("\n")}\n`;
+    return `${[formatVersionHeading(options), '', `### ${heading}`, '', bulletLine].join('\n')}\n`;
   }
 
-  const lines = normalized.split("\n");
+  const lines = normalized.split('\n');
   const headingPattern = buildVersionHeadingPattern(options.version);
   const existingIndex = lines.findIndex((line) => headingPattern.test(line));
 
@@ -234,27 +234,27 @@ export function injectReleaseNote(
     return injectIntoExistingSection(lines, existingIndex, heading, bulletLine);
   }
 
-  const synthesized = [formatVersionHeading(options), "", `### ${heading}`, "", bulletLine];
+  const synthesized = [formatVersionHeading(options), '', `### ${heading}`, '', bulletLine];
   const firstSectionIndex = lines.findIndex((line) => NEXT_SECTION_PATTERN.test(line));
 
   if (firstSectionIndex !== -1) {
     const before = trimTrailingEmptyLines(lines.slice(0, firstSectionIndex));
     const after = lines.slice(firstSectionIndex);
-    const prefix = before.length > 0 ? [...before, ""] : [];
+    const prefix = before.length > 0 ? [...before, ''] : [];
 
-    return [...prefix, ...synthesized, "", ...after].join("\n");
+    return [...prefix, ...synthesized, '', ...after].join('\n');
   }
 
   const before = trimTrailingEmptyLines(lines);
 
-  return `${[...before, "", ...synthesized].join("\n")}\n`;
+  return `${[...before, '', ...synthesized].join('\n')}\n`;
 }
 
 /** Extract the non-empty Markdown body for a specific version heading from a changelog. */
 export function extractVersionNotes(changelogContent: string, version: string): string {
   parseSemver(version);
 
-  const lines = changelogContent.replace(/\r\n/g, "\n").split("\n");
+  const lines = changelogContent.replace(/\r\n/g, '\n').split('\n');
   const headingPattern = buildVersionHeadingPattern(version);
   const startIndex = lines.findIndex((line) => headingPattern.test(line));
 
@@ -266,7 +266,7 @@ export function extractVersionNotes(changelogContent: string, version: string): 
 
   const body = lines
     .slice(startIndex + 1, sectionEnd)
-    .join("\n")
+    .join('\n')
     .trim();
 
   if (body.length === 0) {

@@ -1,18 +1,21 @@
 {
   "name": "remand-workspace",
   "private": true,
+  "type": "module",
   "scripts": {
     "build": "pnpm --filter @judexlabs/remand-lint build",
     "test": "pnpm --filter @judexlabs/remand-lint test && pnpm --filter @judexlabs/release-tool test",
     "typecheck": "pnpm --filter @judexlabs/remand-lint typecheck && pnpm --filter @judexlabs/release-tool typecheck",
-    "lint": "vp lint",
-    "fmt": "vp fmt",
+    "lint": "vp check --deny-warnings",
+    "format": "vp fmt",
     "release": "judex-release"
   },
   "devDependencies": {
     "@judexlabs/release-tool": "workspace:*",
     "@judexlabs/remand-lint": "workspace:*",
+    "@types/node": "^26.6.12",
     "git-cliff": "^2.14.2",
+    "typescript": "^6.0.3",
     "vite-plus": "^1.11.1"
   },
   "engines": {

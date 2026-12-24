@@ -1,5 +1,5 @@
 /** Supported independent release target identifiers. */
-export type TargetKey = "cli" | "lint";
+export type TargetKey = 'cli' | 'lint';
 
 /** Pointer to a string version field inside a JSON manifest file. */
 export interface ManifestTarget {
@@ -19,64 +19,64 @@ export interface ReleaseTarget {
 }
 
 /** Default Git branch permitted for non-override releases. */
-export const DEFAULT_BRANCH = "release";
+export const DEFAULT_BRANCH = 'release';
 
 /** Canonical configuration for both `cli` and `lint` release targets. */
 export const RELEASE_TARGETS: Readonly<Record<TargetKey, ReleaseTarget>> = {
   cli: {
-    key: "cli",
-    packageName: "remand",
-    changelogPath: "CHANGELOG.md",
-    cargoManifestPath: "Cargo.toml",
+    key: 'cli',
+    packageName: 'remand',
+    changelogPath: 'CHANGELOG.md',
+    cargoManifestPath: 'Cargo.toml',
     includePaths: [
-      "crates/**",
-      "catalog/**",
-      "plugins/remand/**",
-      ".agents/plugins/marketplace.json",
-      ".claude-plugin/marketplace.json",
-      "Cargo.toml",
+      'crates/**',
+      'catalog/**',
+      'plugins/remand/**',
+      '.agents/plugins/marketplace.json',
+      '.claude-plugin/marketplace.json',
+      'Cargo.toml',
     ],
     jsonManifests: [
       {
-        path: "plugins/remand/.antigravity-plugin/plugin.json",
-        jsonPath: ["version"],
+        path: 'plugins/remand/.antigravity-plugin/plugin.json',
+        jsonPath: ['version'],
       },
       {
-        path: "plugins/remand/.claude-plugin/plugin.json",
-        jsonPath: ["version"],
+        path: 'plugins/remand/.claude-plugin/plugin.json',
+        jsonPath: ['version'],
       },
       {
-        path: "plugins/remand/.codex-plugin/plugin.json",
-        jsonPath: ["version"],
+        path: 'plugins/remand/.codex-plugin/plugin.json',
+        jsonPath: ['version'],
       },
       {
-        path: ".agents/plugins/marketplace.json",
-        jsonPath: ["version"],
+        path: '.agents/plugins/marketplace.json',
+        jsonPath: ['version'],
       },
       {
-        path: ".agents/plugins/marketplace.json",
-        jsonPath: ["plugins", "0", "version"],
+        path: '.agents/plugins/marketplace.json',
+        jsonPath: ['plugins', '0', 'version'],
       },
       {
-        path: ".claude-plugin/marketplace.json",
-        jsonPath: ["version"],
+        path: '.claude-plugin/marketplace.json',
+        jsonPath: ['version'],
       },
       {
-        path: ".claude-plugin/marketplace.json",
-        jsonPath: ["plugins", "0", "version"],
+        path: '.claude-plugin/marketplace.json',
+        jsonPath: ['plugins', '0', 'version'],
       },
     ],
     isLatestGithubRelease: true,
   },
   lint: {
-    key: "lint",
-    packageName: "@judexlabs/remand-lint",
-    changelogPath: "packages/remand-lint/CHANGELOG.md",
-    includePaths: ["packages/remand-lint/**", "catalog/**"],
+    key: 'lint',
+    packageName: '@judexlabs/remand-lint',
+    changelogPath: 'packages/remand-lint/CHANGELOG.md',
+    includePaths: ['packages/remand-lint/**', 'catalog/**'],
     jsonManifests: [
       {
-        path: "packages/remand-lint/package.json",
-        jsonPath: ["version"],
+        path: 'packages/remand-lint/package.json',
+        jsonPath: ['version'],
       },
     ],
     isLatestGithubRelease: false,

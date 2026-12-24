@@ -1,5 +1,5 @@
 /** Supported semantic version bump increments for automated releases. */
-export type BumpKind = "patch" | "minor" | "major" | "prepatch" | "preminor" | "premajor";
+export type BumpKind = 'patch' | 'minor' | 'major' | 'prepatch' | 'preminor' | 'premajor';
 
 /** Structured representation of a strict SemVer string. */
 export interface ParsedSemver {
@@ -22,12 +22,12 @@ function parsePrereleaseIdentifiers(rawPrerelease: string | undefined): (string 
     return [];
   }
 
-  const parts = rawPrerelease.split(".");
+  const parts = rawPrerelease.split('.');
   const identifiers: (string | number)[] = [];
 
   for (const part of parts) {
     if (DIGITS_ONLY_PATTERN.test(part)) {
-      if (part.length > 1 && part.startsWith("0")) {
+      if (part.length > 1 && part.startsWith('0')) {
         return null;
       }
 
@@ -86,8 +86,8 @@ function compareIdentifiers(left: string | number, right: string | number): numb
     return 0;
   }
 
-  const leftIsNumber = typeof left === "number";
-  const rightIsNumber = typeof right === "number";
+  const leftIsNumber = typeof left === 'number';
+  const rightIsNumber = typeof right === 'number';
 
   if (leftIsNumber && rightIsNumber) {
     return left < right ? -1 : 1;
@@ -149,7 +149,7 @@ function validatePreid(preid: string): void {
     throw new Error(`Invalid prerelease identifier: "${preid}".`);
   }
 
-  if (DIGITS_ONLY_PATTERN.test(preid) && preid.length > 1 && preid.startsWith("0")) {
+  if (DIGITS_ONLY_PATTERN.test(preid) && preid.length > 1 && preid.startsWith('0')) {
     throw new Error(`Invalid numeric prerelease identifier with leading zero: "${preid}".`);
   }
 }
@@ -163,15 +163,15 @@ function formatNextPrerelease(prerelease: readonly (string | number)[], preid: s
   const lastIndex = next.length - 1;
   const last = next[lastIndex];
 
-  if (typeof last === "number") {
+  if (typeof last === 'number') {
     next[lastIndex] = last + 1;
 
-    return next.join(".");
+    return next.join('.');
   }
 
   next.push(0);
 
-  return next.join(".");
+  return next.join('.');
 }
 
 /** Parse a strict SemVer string, throwing an error when invalid. */
@@ -206,34 +206,34 @@ export function compareSemver(left: string, right: string): number {
 }
 
 /** Increment a strict SemVer string using the specified bump kind and optional prerelease ID. */
-export function bumpSemver(current: string, bump: BumpKind, preid = "rc"): string {
+export function bumpSemver(current: string, bump: BumpKind, preid = 'rc'): string {
   const parsed = parseSemver(current);
   const hasPrerelease = parsed.prerelease.length > 0;
 
   validatePreid(preid);
 
   switch (bump) {
-    case "patch":
+    case 'patch':
       return hasPrerelease
         ? `${parsed.major}.${parsed.minor}.${parsed.patch}`
         : `${parsed.major}.${parsed.minor}.${parsed.patch + 1}`;
-    case "minor":
+    case 'minor':
       return hasPrerelease && parsed.patch === 0
         ? `${parsed.major}.${parsed.minor}.0`
         : `${parsed.major}.${parsed.minor + 1}.0`;
-    case "major":
+    case 'major':
       return hasPrerelease && parsed.minor === 0 && parsed.patch === 0
         ? `${parsed.major}.0.0`
         : `${parsed.major + 1}.0.0`;
-    case "prepatch":
+    case 'prepatch':
       return hasPrerelease
         ? `${parsed.major}.${parsed.minor}.${parsed.patch}-${formatNextPrerelease(parsed.prerelease, preid)}`
         : `${parsed.major}.${parsed.minor}.${parsed.patch + 1}-${preid}.0`;
-    case "preminor":
+    case 'preminor':
       return hasPrerelease && parsed.patch === 0
         ? `${parsed.major}.${parsed.minor}.0-${formatNextPrerelease(parsed.prerelease, preid)}`
         : `${parsed.major}.${parsed.minor + 1}.0-${preid}.0`;
-    case "premajor":
+    case 'premajor':
       return hasPrerelease && parsed.minor === 0 && parsed.patch === 0
         ? `${parsed.major}.0.0-${formatNextPrerelease(parsed.prerelease, preid)}`
         : `${parsed.major + 1}.0.0-${preid}.0`;
@@ -245,14 +245,14 @@ export function resolveNpmDistTag(version: string): string {
   const parsed = parseSemver(version);
 
   if (parsed.prerelease.length === 0) {
-    return "latest";
+    return 'latest';
   }
 
   const firstIdentifier = parsed.prerelease[0];
 
-  if (typeof firstIdentifier === "string" && firstIdentifier.length > 0) {
+  if (typeof firstIdentifier === 'string' && firstIdentifier.length > 0) {
     return firstIdentifier;
   }
 
-  return "next";
+  return 'next';
 }

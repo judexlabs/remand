@@ -1,5 +1,5 @@
-import { formatRuleMessage } from "../catalog.js";
-import { getMemberChain, unwrapExpression, type EstreeNode } from "../lib/ast.js";
+import { formatRuleMessage } from '../catalog.js';
+import { getMemberChain, unwrapExpression, type EstreeNode } from '../lib/ast.js';
 import {
   getCallbackArg,
   getHookKind,
@@ -10,10 +10,10 @@ import {
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
-import { isTestOrFixtureFile } from "../lib/test-context.js";
+} from '../lib/rule-utils.js';
+import { isTestOrFixtureFile } from '../lib/test-context.js';
 
-const EXPECT_MODIFIERS = new Set(["soft", "poll", "element"]);
+const EXPECT_MODIFIERS = new Set(['soft', 'poll', 'element']);
 
 interface FnScope {
   isTestBody: boolean;
@@ -21,11 +21,11 @@ interface FnScope {
 }
 
 function isExpectCall(node: EstreeNode): boolean {
-  if (node.type !== "CallExpression") {
+  if (node.type !== 'CallExpression') {
     return false;
   }
-  const chain = getMemberChain(node["callee"]);
-  if (!chain || chain[0] !== "expect") {
+  const chain = getMemberChain(node['callee']);
+  if (!chain || chain[0] !== 'expect') {
     return false;
   }
   if (chain.length === 1) {
@@ -35,15 +35,15 @@ function isExpectCall(node: EstreeNode): boolean {
 }
 
 function containsReturnInCurrentFn(node: unknown): boolean {
-  return subtreeContains(node, (child) => child.type === "ReturnStatement", true);
+  return subtreeContains(node, (child) => child.type === 'ReturnStatement', true);
 }
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
       description:
-        "Disallow expect() assertions inside conditional branches, catch blocks, or after early returns.",
+        'Disallow expect() assertions inside conditional branches, catch blocks, or after early returns.',
     },
     schema: [],
   },
@@ -91,16 +91,16 @@ const rule: RuleModule = {
 
     return {
       IfStatement(node: RuleNode) {
-        markConditional(node["consequent"]);
-        markConditional(node["alternate"]);
+        markConditional(node['consequent']);
+        markConditional(node['alternate']);
       },
-      "IfStatement:exit"(node: RuleNode) {
+      'IfStatement:exit'(node: RuleNode) {
         const scope = currentFn();
         if (
           scope &&
           scope.isTestBody &&
-          (containsReturnInCurrentFn(node["consequent"]) ||
-            containsReturnInCurrentFn(node["alternate"]))
+          (containsReturnInCurrentFn(node['consequent']) ||
+            containsReturnInCurrentFn(node['alternate']))
         ) {
           scope.hasGuardedReturn = true;
         }
@@ -108,36 +108,36 @@ const rule: RuleModule = {
       SwitchCase() {
         branchDepth += 1;
       },
-      "SwitchCase:exit"() {
+      'SwitchCase:exit'() {
         branchDepth = Math.max(0, branchDepth - 1);
       },
-      "SwitchStatement:exit"(node: RuleNode) {
+      'SwitchStatement:exit'(node: RuleNode) {
         const scope = currentFn();
-        if (scope && scope.isTestBody && containsReturnInCurrentFn(node["cases"])) {
+        if (scope && scope.isTestBody && containsReturnInCurrentFn(node['cases'])) {
           scope.hasGuardedReturn = true;
         }
       },
       ConditionalExpression(node: RuleNode) {
-        markConditional(node["consequent"]);
-        markConditional(node["alternate"]);
+        markConditional(node['consequent']);
+        markConditional(node['alternate']);
       },
       LogicalExpression(node: RuleNode) {
-        markConditional(node["right"]);
+        markConditional(node['right']);
       },
       CatchClause() {
         branchDepth += 1;
       },
-      "CatchClause:exit"() {
+      'CatchClause:exit'() {
         branchDepth = Math.max(0, branchDepth - 1);
       },
       FunctionDeclaration: enterFn,
       FunctionExpression: enterFn,
       ArrowFunctionExpression: enterFn,
-      "FunctionDeclaration:exit": exitFn,
-      "FunctionExpression:exit": exitFn,
-      "ArrowFunctionExpression:exit": exitFn,
-      "*": enterNode,
-      "*:exit": exitNode,
+      'FunctionDeclaration:exit': exitFn,
+      'FunctionExpression:exit': exitFn,
+      'ArrowFunctionExpression:exit': exitFn,
+      '*': enterNode,
+      '*:exit': exitNode,
       CallExpression(node: RuleNode) {
         if (isSingleTestCall(node) || getHookKind(node) !== null) {
           const cb = getCallbackArg(node);
@@ -154,16 +154,16 @@ const rule: RuleModule = {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-conditional-expect",
-              "Assertion executes conditionally inside a branch or catch block.",
+              'no-conditional-expect',
+              'Assertion executes conditionally inside a branch or catch block.',
             ),
           });
         } else if (scope?.isTestBody && scope.hasGuardedReturn) {
           context.report({
             node,
             message: formatRuleMessage(
-              "no-conditional-expect",
-              "Assertion follows a guarded early return and may be skipped.",
+              'no-conditional-expect',
+              'Assertion follows a guarded early return and may be skipped.',
             ),
           });
         }

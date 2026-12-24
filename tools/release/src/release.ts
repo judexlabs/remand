@@ -1,12 +1,12 @@
-import fs from "node:fs";
-import path from "node:path";
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   readCargoWorkspaceVersions,
   updateCargoWorkspaceVersions,
   verifyCatalogParity,
-} from "./cargo-manifest.ts";
-import { injectReleaseNote, renderChangelog } from "./changelog.ts";
-import { classifyCommits, type CommitSummary } from "./commits.ts";
+} from './cargo-manifest.ts';
+import { injectReleaseNote, renderChangelog } from './changelog.ts';
+import { classifyCommits, type CommitSummary } from './commits.ts';
 import {
   listTags,
   readCommits,
@@ -16,22 +16,22 @@ import {
   syncJsonManifests,
   uniqueJsonManifestPaths,
   writeTextFile,
-} from "./release-io.ts";
+} from './release-io.ts';
 import {
   extractReleaseNotes,
   sliceChangelogSection as sliceSection,
   verifyReleaseTag,
   type VerifyTagResult,
-} from "./release-verify.ts";
-import { bumpSemver, parseSemver, type BumpKind } from "./semver.ts";
-import { findLatestPackageTag } from "./tags.ts";
+} from './release-verify.ts';
+import { bumpSemver, parseSemver, type BumpKind } from './semver.ts';
+import { findLatestPackageTag } from './tags.ts';
 import {
   DEFAULT_BRANCH,
   RELEASE_TARGETS,
   resolveReleaseTarget,
   type ReleaseTarget,
   type TargetKey,
-} from "./targets.ts";
+} from './targets.ts';
 
 export { extractReleaseNotes, verifyReleaseTag, type VerifyTagResult };
 
@@ -74,30 +74,30 @@ interface ReleasePlan {
   nextTag: string;
   allowEmpty: boolean;
   note: string | undefined;
-  heading: "Dependencies" | "Notes";
+  heading: 'Dependencies' | 'Notes';
   catalogChanged: boolean;
 }
 
-const BUMP_KINDS = new Set<string>(["patch", "minor", "major", "prepatch", "preminor", "premajor"]);
-const DEFAULT_FORMAT_CMD: readonly string[] = ["pnpm", "exec", "vp", "fmt"];
-const DEFAULT_CARGO_LOCK_CMD: readonly string[] = ["cargo", "update", "--workspace", "--offline"];
+const BUMP_KINDS = new Set<string>(['patch', 'minor', 'major', 'prepatch', 'preminor', 'premajor']);
+const DEFAULT_FORMAT_CMD: readonly string[] = ['pnpm', 'exec', 'vp', 'fmt'];
+const DEFAULT_CARGO_LOCK_CMD: readonly string[] = ['cargo', 'update', '--workspace', '--offline'];
 const CLI_VERIFY_CMDS: readonly (readonly string[])[] = [
-  ["cargo", "fmt", "--all", "--", "--check"],
-  ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
-  ["cargo", "test", "--workspace"],
-  ["cargo", "package", "-p", "remand-core", "--locked", "--allow-dirty"],
+  ['cargo', 'fmt', '--all', '--', '--check'],
+  ['cargo', 'clippy', '--workspace', '--all-targets', '--', '-D', 'warnings'],
+  ['cargo', 'test', '--workspace'],
+  ['cargo', 'package', '-p', 'remand-core', '--locked', '--allow-dirty'],
 ];
 const LINT_VERIFY_CMDS: readonly (readonly string[])[] = [
-  ["pnpm", "--filter", "@judexlabs/remand-lint", "build"],
-  ["pnpm", "--filter", "@judexlabs/remand-lint", "typecheck"],
-  ["pnpm", "--filter", "@judexlabs/remand-lint", "test"],
-  ["pnpm", "--filter", "@judexlabs/release-tool", "test"],
-  ["pnpm", "exec", "vp", "lint"],
+  ['pnpm', '--filter', '@judexlabs/remand-lint', 'build'],
+  ['pnpm', '--filter', '@judexlabs/remand-lint', 'typecheck'],
+  ['pnpm', '--filter', '@judexlabs/remand-lint', 'test'],
+  ['pnpm', '--filter', '@judexlabs/release-tool', 'test'],
+  ['pnpm', 'exec', 'vp', 'check', '--deny-warnings'],
 ];
 
 function readTargetVersion(cwd: string, target: ReleaseTarget): string {
   if (target.cargoManifestPath !== undefined) {
-    const cargoText = fs.readFileSync(path.join(cwd, target.cargoManifestPath), "utf8");
+    const cargoText = fs.readFileSync(path.join(cwd, target.cargoManifestPath), 'utf8');
     return readCargoWorkspaceVersions(cargoText).workspaceVersion;
   }
   return readPrimaryJsonVersion(cwd, target);
@@ -107,16 +107,16 @@ function checkPreconditions(cwd: string, dryRun: boolean, allowBranch: boolean):
   if (dryRun) {
     return;
   }
-  if (runGit(cwd, ["status", "--porcelain"]).trim().length > 0) {
-    throw new Error("Working tree is not clean. Commit or stash changes before releasing.");
+  if (runGit(cwd, ['status', '--porcelain']).trim().length > 0) {
+    throw new Error('Working tree is not clean. Commit or stash changes before releasing.');
   }
   if (allowBranch) {
     return;
   }
-  const branch = runGit(cwd, ["branch", "--show-current"]).trim();
+  const branch = runGit(cwd, ['branch', '--show-current']).trim();
   if (branch !== DEFAULT_BRANCH) {
     throw new Error(
-      `Releases must be run from "${DEFAULT_BRANCH}" (current: "${branch || "detached HEAD"}"). Pass --allow-branch to override.`,
+      `Releases must be run from "${DEFAULT_BRANCH}" (current: "${branch || 'detached HEAD'}"). Pass --allow-branch to override.`,
     );
   }
 }
@@ -124,7 +124,7 @@ function checkPreconditions(cwd: string, dryRun: boolean, allowBranch: boolean):
 function assertExplicitTagFree(
   packageName: string,
   tags: readonly string[],
-  bumpOrVersion?: string | undefined,
+  bumpOrVersion?: string,
 ): void {
   if (bumpOrVersion === undefined || BUMP_KINDS.has(bumpOrVersion)) {
     return;
@@ -141,14 +141,14 @@ function checkCommitGate(
   prevTag: string | null,
   summary: CommitSummary,
   allowEmpty: boolean,
-  note?: string | undefined,
+  note?: string,
 ): void {
   if (allowEmpty && (note === undefined || note.length === 0)) {
     throw new Error('--allow-empty requires a non-empty --note "<text>".');
   }
   if (prevTag !== null && summary.visibleCount === 0 && (!allowEmpty || !note)) {
     throw new Error(
-      `No visible commits for ${packageName} since ${prevTag}. Skipped commits: ${summary.skippedSubjects.join(", ") || "(none)"}. Pass --allow-empty --note "<text>" to cut an explicit release.`,
+      `No visible commits for ${packageName} since ${prevTag}. Skipped commits: ${summary.skippedSubjects.join(', ') || '(none)'}. Pass --allow-empty --note "<text>" to cut an explicit release.`,
     );
   }
 }
@@ -158,7 +158,7 @@ function pickVersion(
   prevTag: string | null,
   summary: CommitSummary,
   preid: string,
-  bumpOrVersion?: string | undefined,
+  bumpOrVersion?: string,
 ): string {
   if (bumpOrVersion !== undefined) {
     return BUMP_KINDS.has(bumpOrVersion)
@@ -167,7 +167,7 @@ function pickVersion(
   }
   return prevTag === null
     ? current
-    : bumpSemver(current, summary.recommendedBump ?? "patch", preid);
+    : bumpSemver(current, summary.recommendedBump ?? 'patch', preid);
 }
 
 function preparePlan(
@@ -179,10 +179,10 @@ function preparePlan(
     preid: string;
     allowEmpty: boolean;
     note?: string | undefined;
-    heading: "Dependencies" | "Notes";
+    heading: 'Dependencies' | 'Notes';
   },
 ): ReleasePlan {
-  if (target.key === "cli") {
+  if (target.key === 'cli') {
     verifyCatalogParity(cwd);
   }
 
@@ -208,7 +208,7 @@ function preparePlan(
     throw new Error(`Release tag "${nextTag}" already exists.`);
   }
 
-  const catalogChanged = readCommits(cwd, prevTag, ["catalog/rules.json"]).length > 0;
+  const catalogChanged = readCommits(cwd, prevTag, ['catalog/rules.json']).length > 0;
 
   return {
     target,
@@ -238,11 +238,11 @@ function prepareLinkedLintPlan(
   const cliPre = parseSemver(cliPlan.nextVersion).prerelease;
   const isCliPre = cliPre.length > 0;
   const linkedPreid =
-    isCliPre && typeof cliPre[0] === "string" && cliPre[0].length > 0 ? cliPre[0] : preid;
+    isCliPre && typeof cliPre[0] === 'string' && cliPre[0].length > 0 ? cliPre[0] : preid;
   const linkedBump = isCliPre
     ? lintSummary.hasBreaking || lintSummary.hasFeature
-      ? "preminor"
-      : "prepatch"
+      ? 'preminor'
+      : 'prepatch'
     : undefined;
 
   return preparePlan(cwd, lintTarget, tags, {
@@ -250,7 +250,7 @@ function prepareLinkedLintPlan(
     preid: linkedPreid,
     allowEmpty: true,
     note: `Synced with ${cliPlan.nextTag}`,
-    heading: "Notes",
+    heading: 'Notes',
   });
 }
 
@@ -263,15 +263,15 @@ function renderPlanNotes(opts: ReleaseOptions, plan: ReleasePlan): string {
     nextTag: plan.nextTag,
     prevTag: plan.prevTag,
     date: new Date().toISOString().slice(0, 10),
-    note: plan.note ?? "",
+    note: plan.note ?? '',
     heading: plan.heading,
   };
 
   if (plan.prevTag !== null && plan.summary.visibleCount === 0 && plan.note !== undefined) {
     if (dryRun) {
-      return injectReleaseNote("", meta);
+      return injectReleaseNote('', meta);
     }
-    const existing = fs.existsSync(fullPath) ? fs.readFileSync(fullPath, "utf8") : "";
+    const existing = fs.existsSync(fullPath) ? fs.readFileSync(fullPath, 'utf8') : '';
     const updated = injectReleaseNote(existing, meta);
     writeTextFile(opts.cwd, plan.target.changelogPath, updated, false);
     return sliceSection(updated, plan.nextVersion);
@@ -279,7 +279,7 @@ function renderPlanNotes(opts: ReleaseOptions, plan: ReleasePlan): string {
 
   let markdown = renderChangelog({
     cwd: opts.cwd,
-    configPath: "cliff.toml",
+    configPath: 'cliff.toml',
     packageName: plan.target.packageName,
     includePaths: plan.target.includePaths,
     nextTag: plan.nextTag,
@@ -310,7 +310,7 @@ function runVerificationCommands(
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new Error(
-        `Verification command failed (${cmd.join(" ")}): ${detail}. Release aborted; inspect or revert: ${modifiedFiles.join(", ")}.`,
+        `Verification command failed (${cmd.join(' ')}): ${detail}. Release aborted; inspect or revert: ${modifiedFiles.join(', ')}.`,
         { cause: error },
       );
     }
@@ -328,8 +328,8 @@ function executePlan(
   const cargoFiles: string[] = [];
   if (target.cargoManifestPath !== undefined) {
     cargoFiles.push(target.cargoManifestPath);
-    if (fs.existsSync(path.join(opts.cwd, "Cargo.lock"))) {
-      cargoFiles.push("Cargo.lock");
+    if (fs.existsSync(path.join(opts.cwd, 'Cargo.lock'))) {
+      cargoFiles.push('Cargo.lock');
     }
   }
 
@@ -340,11 +340,11 @@ function executePlan(
     if (target.cargoManifestPath !== undefined) {
       const cargoPath = path.join(opts.cwd, target.cargoManifestPath);
       const nextCargo = updateCargoWorkspaceVersions(
-        fs.readFileSync(cargoPath, "utf8"),
+        fs.readFileSync(cargoPath, 'utf8'),
         plan.nextVersion,
       );
       writeTextFile(opts.cwd, target.cargoManifestPath, nextCargo, false);
-      if (fs.existsSync(path.join(opts.cwd, "Cargo.lock"))) {
+      if (fs.existsSync(path.join(opts.cwd, 'Cargo.lock'))) {
         runCmd(opts.cwd, opts.cargoLockCommand ?? DEFAULT_CARGO_LOCK_CMD);
       }
     }
@@ -358,13 +358,13 @@ function executePlan(
     }
 
     if (opts.verify ?? true) {
-      const defaultVerify = target.key === "cli" ? CLI_VERIFY_CMDS : LINT_VERIFY_CMDS;
+      const defaultVerify = target.key === 'cli' ? CLI_VERIFY_CMDS : LINT_VERIFY_CMDS;
       runVerificationCommands(opts.cwd, opts.verifyCommands ?? defaultVerify, modifiedFiles);
     }
 
-    runGit(opts.cwd, ["add", "--", ...modifiedFiles]);
-    runGit(opts.cwd, ["commit", "-m", `chore(release): ${plan.nextTag}`]);
-    runGit(opts.cwd, ["tag", "-a", plan.nextTag, "-m", plan.nextTag]);
+    runGit(opts.cwd, ['add', '--', ...modifiedFiles]);
+    runGit(opts.cwd, ['commit', '-m', `chore(release): ${plan.nextTag}`]);
+    runGit(opts.cwd, ['tag', '-a', plan.nextTag, '-m', plan.nextTag]);
   }
 
   return {
@@ -383,11 +383,11 @@ export function runRelease(options: ReleaseOptions): ReleaseResult {
   const target = resolveReleaseTarget(options.targetKey);
   const dryRun = options.dryRun ?? false;
   const withLint = options.withLint ?? false;
-  const preid = options.preid ?? "rc";
+  const preid = options.preid ?? 'rc';
   const note = options.note?.trim() || undefined;
 
-  if (withLint && target.key !== "cli") {
-    throw new Error("--with-lint is only supported when releasing cli.");
+  if (withLint && target.key !== 'cli') {
+    throw new Error('--with-lint is only supported when releasing cli.');
   }
 
   checkPreconditions(options.cwd, dryRun, options.allowBranch ?? false);
@@ -398,7 +398,7 @@ export function runRelease(options: ReleaseOptions): ReleaseResult {
     preid,
     allowEmpty: options.allowEmpty ?? false,
     note,
-    heading: "Notes",
+    heading: 'Notes',
   });
 
   // INVARIANT: Preflight linked lint release before mutating or tagging cli so failures stay atomic.

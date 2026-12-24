@@ -1,4 +1,4 @@
-import type { RuleContext, RuleNode, SourceComment } from "./rule-utils.js";
+import type { RuleContext, RuleNode, SourceComment } from './rule-utils.js';
 
 const CONTRACT_PREFIX_RE = /^(?:WHY|INVARIANT|SAFETY|WARNING)\s*:\s*\S+/;
 const SAFETY_PREFIX_RE = /^SAFETY\s*:\s*\S+/;
@@ -10,14 +10,14 @@ const DIRECTIVE_RE =
  * Strip leading comment delimiters/whitespace from a raw ESTree comment value.
  */
 export function normalizeCommentText(comment: SourceComment): string {
-  if (comment.type === "Line" || comment.type === "Shebang" || comment.type === "Hashbang") {
+  if (comment.type === 'Line' || comment.type === 'Shebang' || comment.type === 'Hashbang') {
     return comment.value.trim();
   }
   return comment.value
-    .split("\n")
-    .map((line) => line.replace(/^\s*\*?\s?/, "").trim())
+    .split('\n')
+    .map((line) => line.replace(/^\s*\*?\s?/, '').trim())
     .filter((line) => line.length > 0)
-    .join(" ")
+    .join(' ')
     .trim();
 }
 
@@ -32,10 +32,10 @@ export function getSourceLines(context: RuleContext): readonly string[] {
   if (Array.isArray(sc.lines)) {
     return sc.lines;
   }
-  if (typeof sc.getLines === "function") {
+  if (typeof sc.getLines === 'function') {
     return sc.getLines();
   }
-  const text = typeof sc.text === "string" ? sc.text : (sc.getText?.() ?? "");
+  const text = typeof sc.text === 'string' ? sc.text : (sc.getText?.() ?? '');
   return text.length > 0 ? text.split(/\r?\n/) : [];
 }
 
@@ -43,14 +43,14 @@ export function getSourceLines(context: RuleContext): readonly string[] {
  * Return true for JSDoc/TSDoc block comments (`/** ... *\/`).
  */
 export function isJsDocComment(comment: SourceComment): boolean {
-  return comment.type === "Block" && comment.value.startsWith("*");
+  return comment.type === 'Block' && comment.value.startsWith('*');
 }
 
 /**
  * Return true for single-line `//` contract comments with non-empty justification text.
  */
 export function isSingleLineContractComment(comment: SourceComment): boolean {
-  if (comment.type !== "Line") {
+  if (comment.type !== 'Line') {
     return false;
   }
   const text = normalizeCommentText(comment);
@@ -68,7 +68,7 @@ export function isContractComment(comment: SourceComment): boolean {
  * Return true for tool, compiler, bundler, license, or shebang directive comments.
  */
 export function isDirectiveComment(comment: SourceComment): boolean {
-  if (comment.type === "Shebang" || comment.type === "Hashbang") {
+  if (comment.type === 'Shebang' || comment.type === 'Hashbang') {
     return true;
   }
   const text = normalizeCommentText(comment);
@@ -114,7 +114,7 @@ export function getCommentsOnOrBeforeLine(context: RuleContext, node: RuleNode):
 }
 
 function isSafetyOrWaiverLineComment(comment: SourceComment): boolean {
-  if (comment.type !== "Line") {
+  if (comment.type !== 'Line') {
     return false;
   }
   const text = normalizeCommentText(comment);
@@ -134,7 +134,7 @@ export function hasSafetyOrWaiverJustification(context: RuleContext, node: RuleN
  */
 export function hasSafetyComment(context: RuleContext, node: RuleNode): boolean {
   return getCommentsOnOrBeforeLine(context, node).some(
-    (c) => c.type === "Line" && SAFETY_PREFIX_RE.test(normalizeCommentText(c)),
+    (c) => c.type === 'Line' && SAFETY_PREFIX_RE.test(normalizeCommentText(c)),
   );
 }
 
@@ -143,6 +143,6 @@ export function hasSafetyComment(context: RuleContext, node: RuleNode): boolean 
  */
 export function hasWaiverComment(context: RuleContext, node: RuleNode): boolean {
   return getCommentsOnOrBeforeLine(context, node).some(
-    (c) => c.type === "Line" && WAIVER_PREFIX_RE.test(normalizeCommentText(c)),
+    (c) => c.type === 'Line' && WAIVER_PREFIX_RE.test(normalizeCommentText(c)),
   );
 }

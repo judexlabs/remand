@@ -1,5 +1,5 @@
-import { formatRuleMessage } from "../catalog.js";
-import { getMemberChain, getPropertyKey, unwrapExpression } from "../lib/ast.js";
+import { formatRuleMessage } from '../catalog.js';
+import { getMemberChain, getPropertyKey, unwrapExpression } from '../lib/ast.js';
 import {
   getHookKind,
   getRuleFilename,
@@ -10,19 +10,19 @@ import {
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
-import { isTestOrFixtureFile } from "../lib/test-context.js";
+} from '../lib/rule-utils.js';
+import { isTestOrFixtureFile } from '../lib/test-context.js';
 
 const TEST_CONFIG_RE = /(?:^|\/)(?:vitest|playwright|jest|vite)\.config\.[cm]?[jt]sx?$/i;
 const VITE_CONFIG_RE = /(?:^|\/)(?:vitest|vite)\.config\.[cm]?[jt]sx?$/i;
 const PLAYWRIGHT_CONFIG_RE = /(?:^|\/)playwright\.config\.[cm]?[jt]sx?$/i;
 const JEST_CONFIG_RE = /(?:^|\/)jest\.config\.[cm]?[jt]sx?$/i;
-const RETRY_KEYS = new Set(["retry", "retries"]);
-const CONFIG_TIMEOUT_KEYS = new Set(["timeout", "testTimeout", "hookTimeout", "teardownTimeout"]);
-const ALWAYS_TIMEOUT_KEYS = new Set(["testTimeout", "hookTimeout", "teardownTimeout"]);
+const RETRY_KEYS = new Set(['retry', 'retries']);
+const CONFIG_TIMEOUT_KEYS = new Set(['timeout', 'testTimeout', 'hookTimeout', 'teardownTimeout']);
+const ALWAYS_TIMEOUT_KEYS = new Set(['testTimeout', 'hookTimeout', 'teardownTimeout']);
 
 function normalizeConfigPath(filename: string): string {
-  return filename.replaceAll("\\", "/");
+  return filename.replaceAll('\\', '/');
 }
 
 function isTestConfigFile(filename: string): boolean {
@@ -35,7 +35,7 @@ function isNonZeroRetryValue(value: unknown): boolean {
     return num > 0;
   }
   const target = unwrapExpression(value);
-  if (target?.type === "Literal" && target["value"] === false) {
+  if (target?.type === 'Literal' && target['value'] === false) {
     return false;
   }
   return true;
@@ -43,13 +43,13 @@ function isNonZeroRetryValue(value: unknown): boolean {
 
 function isOptionsCall(chain: readonly string[]): boolean {
   const [first, second, third] = chain;
-  if (chain.length === 2 && first === "vi" && second === "setConfig") {
+  if (chain.length === 2 && first === 'vi' && second === 'setConfig') {
     return true;
   }
-  if (chain.length === 2 && first === "test" && second === "use") {
+  if (chain.length === 2 && first === 'test' && second === 'use') {
     return true;
   }
-  if (chain.length === 3 && first === "test" && second === "describe" && third === "configure") {
+  if (chain.length === 3 && first === 'test' && second === 'describe' && third === 'configure') {
     return true;
   }
   return false;
@@ -57,9 +57,9 @@ function isOptionsCall(chain: readonly string[]): boolean {
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
-      description: "Disallow flake masking via retries, test.slow(), or raised test timeouts.",
+      description: 'Disallow flake masking via retries, test.slow(), or raised test timeouts.',
     },
     schema: [],
   },
@@ -90,7 +90,7 @@ const rule: RuleModule = {
     };
 
     const report = (node: unknown, detail: string): void => {
-      if (typeof node === "object" && node !== null) {
+      if (typeof node === 'object' && node !== null) {
         if (reportedNodes.has(node)) {
           return;
         }
@@ -98,25 +98,25 @@ const rule: RuleModule = {
       }
       context.report({
         node,
-        message: formatRuleMessage("no-flake-masking", `Flake masking detected (${detail}).`),
+        message: formatRuleMessage('no-flake-masking', `Flake masking detected (${detail}).`),
       });
     };
 
     const checkOptionsObject = (arg: unknown): void => {
       const obj = unwrapExpression(arg);
-      if (!obj || obj.type !== "ObjectExpression" || !Array.isArray(obj["properties"])) {
+      if (!obj || obj.type !== 'ObjectExpression' || !Array.isArray(obj['properties'])) {
         return;
       }
-      for (const prop of obj["properties"]) {
-        if (!prop || typeof prop !== "object") {
+      for (const prop of obj['properties']) {
+        if (!prop || typeof prop !== 'object') {
           continue;
         }
         const rec = prop as RuleNode;
-        if (rec.type !== "Property") {
+        if (rec.type !== 'Property') {
           continue;
         }
         const key = getPropertyKey(rec);
-        if (key !== null && RETRY_KEYS.has(key) && isNonZeroRetryValue(rec["value"])) {
+        if (key !== null && RETRY_KEYS.has(key) && isNonZeroRetryValue(rec['value'])) {
           report(rec, `${key} option`);
         } else if (key !== null && CONFIG_TIMEOUT_KEYS.has(key)) {
           report(rec, `${key} option`);
@@ -130,11 +130,11 @@ const rule: RuleModule = {
         if (key === null) {
           return;
         }
-        if (inViteConfig && key === "test") {
+        if (inViteConfig && key === 'test') {
           viteTestDepth += 1;
           return;
         }
-        if (inPlaywrightConfig && key === "webServer") {
+        if (inPlaywrightConfig && key === 'webServer') {
           webServerDepth += 1;
           return;
         }
@@ -143,42 +143,42 @@ const rule: RuleModule = {
           return;
         }
         if (inConfig && isInEnforcedConfigSection()) {
-          if (RETRY_KEYS.has(key) && isNonZeroRetryValue(node["value"])) {
+          if (RETRY_KEYS.has(key) && isNonZeroRetryValue(node['value'])) {
             report(node, `${key} configuration`);
-          } else if (key === "timeout") {
-            report(node, "timeout configuration");
+          } else if (key === 'timeout') {
+            report(node, 'timeout configuration');
           }
         }
       },
-      "Property:exit"(node: RuleNode) {
+      'Property:exit'(node: RuleNode) {
         const key = getPropertyKey(node);
-        if (inViteConfig && key === "test") {
+        if (inViteConfig && key === 'test') {
           viteTestDepth = Math.max(0, viteTestDepth - 1);
         }
-        if (inPlaywrightConfig && key === "webServer") {
+        if (inPlaywrightConfig && key === 'webServer') {
           webServerDepth = Math.max(0, webServerDepth - 1);
         }
       },
       CallExpression(node: RuleNode) {
-        const chain = getMemberChain(node["callee"]);
-        const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
+        const chain = getMemberChain(node['callee']);
+        const args = Array.isArray(node['arguments']) ? node['arguments'] : [];
 
         if (chain !== null) {
           const [first, second] = chain;
-          if (chain.length === 2 && (first === "test" || first === "it") && second === "slow") {
+          if (chain.length === 2 && (first === 'test' || first === 'it') && second === 'slow') {
             report(node, `${first}.slow()`);
             return;
           }
-          if (chain.length === 2 && first === "jest" && second === "retryTimes") {
+          if (chain.length === 2 && first === 'jest' && second === 'retryTimes') {
             if (args.length === 0 || isNonZeroRetryValue(args[0])) {
-              report(node, "jest.retryTimes()");
+              report(node, 'jest.retryTimes()');
             }
             return;
           }
           if (
             chain.length === 2 &&
-            (first === "test" || first === "jest") &&
-            second === "setTimeout"
+            (first === 'test' || first === 'jest') &&
+            second === 'setTimeout'
           ) {
             report(node, `${first}.setTimeout()`);
             return;
@@ -195,7 +195,7 @@ const rule: RuleModule = {
           }
           const last = args[args.length - 1];
           if (args.length >= 2 && getStaticNumberValue(last) !== null) {
-            report(last, "explicit timeout argument");
+            report(last, 'explicit timeout argument');
           }
         }
       },

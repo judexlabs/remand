@@ -1,10 +1,10 @@
-import { compareSemver, tryParseSemver } from "./semver.ts";
+import { compareSemver, tryParseSemver } from './semver.ts';
 
 const PACKAGE_NAME_PATTERN = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 
 /** Parse a `<package>@<semver>` Git tag without throwing; returns null on mismatch. */
 export function parsePackageTag(tag: string): { packageName: string; version: string } | null {
-  const separatorIndex = tag.lastIndexOf("@");
+  const separatorIndex = tag.lastIndexOf('@');
 
   if (separatorIndex <= 0) {
     return null;

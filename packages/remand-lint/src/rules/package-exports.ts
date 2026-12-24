@@ -1,13 +1,13 @@
-import { readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { formatRuleMessage } from "../catalog.js";
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { formatRuleMessage } from '../catalog.js';
 import {
   getRuleFilename,
   type RuleContext,
   type RuleModule,
   type RuleNode,
   type RuleVisitor,
-} from "../lib/rule-utils.js";
+} from '../lib/rule-utils.js';
 
 interface OffendingExport {
   subpath: string;
@@ -24,16 +24,16 @@ const parsedPackageCache = new Map<string, CachedPackageCheck>();
 
 function isMissingFsEntry(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  return code === "ENOENT" || code === "ENOTDIR";
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 function findNearestPackageJson(filename: string): string | null {
-  if (filename.length === 0 || filename.startsWith("<")) {
+  if (filename.length === 0 || filename.startsWith('<')) {
     return null;
   }
   let dir = dirname(resolve(filename));
   while (true) {
-    const candidate = join(dir, "package.json");
+    const candidate = join(dir, 'package.json');
     try {
       const stat = statSync(candidate);
       if (stat.isFile()) {
@@ -53,7 +53,7 @@ function findNearestPackageJson(filename: string): string | null {
 }
 
 function isRawSourceTarget(target: string): boolean {
-  const normalized = target.replaceAll("\\", "/");
+  const normalized = target.replaceAll('\\', '/');
   if (/(?:^|\/)src(?:\/|$)/.test(normalized)) {
     return true;
   }
@@ -66,7 +66,7 @@ function isRawSourceTarget(target: string): boolean {
 }
 
 function collectWildcardTargets(value: unknown, out: string[]): void {
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     if (isRawSourceTarget(value)) {
       out.push(value);
     }
@@ -78,7 +78,7 @@ function collectWildcardTargets(value: unknown, out: string[]): void {
     }
     return;
   }
-  if (typeof value === "object" && value !== null) {
+  if (typeof value === 'object' && value !== null) {
     for (const nested of Object.values(value as Record<string, unknown>)) {
       collectWildcardTargets(nested, out);
     }
@@ -86,17 +86,17 @@ function collectWildcardTargets(value: unknown, out: string[]): void {
 }
 
 function findOffendingExports(exportsField: unknown): OffendingExport[] {
-  if (typeof exportsField === "string") {
-    return exportsField.includes("*") && isRawSourceTarget(exportsField)
-      ? [{ subpath: ".", targets: [exportsField] }]
+  if (typeof exportsField === 'string') {
+    return exportsField.includes('*') && isRawSourceTarget(exportsField)
+      ? [{ subpath: '.', targets: [exportsField] }]
       : [];
   }
-  if (typeof exportsField !== "object" || exportsField === null || Array.isArray(exportsField)) {
+  if (typeof exportsField !== 'object' || exportsField === null || Array.isArray(exportsField)) {
     return [];
   }
   const offending: OffendingExport[] = [];
   for (const [subpath, targetValue] of Object.entries(exportsField as Record<string, unknown>)) {
-    if (!subpath.includes("*") || targetValue === null) {
+    if (!subpath.includes('*') || targetValue === null) {
       continue;
     }
     const targets: string[] = [];
@@ -124,7 +124,7 @@ function inspectPackageJson(pkgPath: string): OffendingExport[] | null {
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(pkgPath, "utf8"));
+    parsed = JSON.parse(readFileSync(pkgPath, 'utf8'));
   } catch (error: unknown) {
     if (error instanceof SyntaxError || isMissingFsEntry(error)) {
       return null;
@@ -132,8 +132,8 @@ function inspectPackageJson(pkgPath: string): OffendingExport[] | null {
     throw error;
   }
   const exportsField =
-    typeof parsed === "object" && parsed !== null
-      ? (parsed as Record<string, unknown>)["exports"]
+    typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)['exports']
       : undefined;
   const offending = findOffendingExports(exportsField);
   parsedPackageCache.set(pkgPath, {
@@ -146,10 +146,10 @@ function inspectPackageJson(pkgPath: string): OffendingExport[] | null {
 
 const rule: RuleModule = {
   meta: {
-    type: "problem",
+    type: 'problem',
     docs: {
       description:
-        "Disallow overly broad wildcard entries targeting raw source in the nearest `package.json` `exports` field.",
+        'Disallow overly broad wildcard entries targeting raw source in the nearest `package.json` `exports` field.',
     },
     schema: [],
   },
@@ -168,8 +168,8 @@ const rule: RuleModule = {
           context.report({
             node,
             message: formatRuleMessage(
-              "package-exports",
-              `Wildcard export "${entry.subpath}" targets raw source (${entry.targets.join(", ")}) in package.json.`,
+              'package-exports',
+              `Wildcard export "${entry.subpath}" targets raw source (${entry.targets.join(', ')}) in package.json.`,
             ),
           });
         }

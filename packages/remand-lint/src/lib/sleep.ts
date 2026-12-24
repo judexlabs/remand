@@ -1,69 +1,69 @@
-import { unwrapExpression, type EstreeNode } from "./ast.js";
-import type { ParsedProgram } from "./resolver.js";
+import { unwrapExpression, type EstreeNode } from './ast.js';
+import type { ParsedProgram } from './resolver.js';
 import {
   collectImportDeclaration,
   findObjectProperty,
   getAnyPropertyKey,
   getAnyStaticString,
   type ImportBinding,
-} from "./rule-utils.js";
+} from './rule-utils.js';
 import {
   getCalledMethodName,
   isFailureDeadlineTimeout,
   isPromiseSleepWrapperCall,
   SLEEP_WALK_SKIP,
-} from "./sleep-predicates.js";
+} from './sleep-predicates.js';
 
 const TIMERS_CALLBACK_MODULE_RE = /^(?:node:)?timers$/;
 const TIMERS_PROMISES_MODULE_RE = /^(?:node:)?timers\/promises$/;
-const GLOBAL_TIMER_OBJECTS = new Set(["globalThis", "window", "self"]);
-const NETWORKIDLE_OPTION_METHODS = new Set(["goto", "reload", "waitForNavigation"]);
+const GLOBAL_TIMER_OBJECTS = new Set(['globalThis', 'window', 'self']);
+const NETWORKIDLE_OPTION_METHODS = new Set(['goto', 'reload', 'waitForNavigation']);
 
-export type SleepKind = "timer" | "wallclock" | "playwright" | null;
+export type SleepKind = 'timer' | 'wallclock' | 'playwright' | null;
 
 function getCrossAstMemberChain(node: unknown): string[] | null {
-  if (!node || typeof node !== "object") {
+  if (!node || typeof node !== 'object') {
     return null;
   }
   const rec = node as Record<string, unknown>;
-  const type = rec["type"];
+  const type = rec['type'];
   if (
-    type === "TSAsExpression" ||
-    type === "TSSatisfiesExpression" ||
-    type === "TSNonNullExpression" ||
-    type === "TSTypeAssertion" ||
-    type === "ParenthesizedExpression" ||
-    type === "ChainExpression"
+    type === 'TSAsExpression' ||
+    type === 'TSSatisfiesExpression' ||
+    type === 'TSNonNullExpression' ||
+    type === 'TSTypeAssertion' ||
+    type === 'ParenthesizedExpression' ||
+    type === 'ChainExpression'
   ) {
-    return getCrossAstMemberChain(rec["expression"]);
+    return getCrossAstMemberChain(rec['expression']);
   }
-  if (type === "Identifier" && typeof rec["name"] === "string") {
-    return [rec["name"]];
+  if (type === 'Identifier' && typeof rec['name'] === 'string') {
+    return [rec['name']];
   }
-  if (type !== "MemberExpression" && type !== "OptionalMemberExpression") {
+  if (type !== 'MemberExpression' && type !== 'OptionalMemberExpression') {
     return null;
   }
-  const base = getCrossAstMemberChain(rec["object"]);
+  const base = getCrossAstMemberChain(rec['object']);
   if (!base) {
     return null;
   }
-  const prop = rec["property"];
-  if (rec["computed"]) {
+  const prop = rec['property'];
+  if (rec['computed']) {
     const key = getAnyStaticString(prop);
     return key === null ? null : [...base, key];
   }
-  if (prop && typeof prop === "object") {
+  if (prop && typeof prop === 'object') {
     const propRec = prop as Record<string, unknown>;
-    if (propRec["type"] === "Identifier" && typeof propRec["name"] === "string") {
-      return [...base, propRec["name"]];
+    if (propRec['type'] === 'Identifier' && typeof propRec['name'] === 'string') {
+      return [...base, propRec['name']];
     }
   }
   return null;
 }
 
 function hasNetworkIdleWaitUntil(arg: unknown): boolean {
-  const prop = findObjectProperty(arg, "waitUntil");
-  return prop !== null && getAnyStaticString(prop["value"]) === "networkidle";
+  const prop = findObjectProperty(arg, 'waitUntil');
+  return prop !== null && getAnyStaticString(prop['value']) === 'networkidle';
 }
 
 function isCallbackStyleSetTimeout(
@@ -71,15 +71,15 @@ function isCallbackStyleSetTimeout(
   namedImports?: ReadonlyMap<string, ImportBinding>,
   namespaceImports?: ReadonlyMap<string, string>,
 ): boolean {
-  if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
+  if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') {
     return false;
   }
-  const chain = getCrossAstMemberChain(node["callee"]);
+  const chain = getCrossAstMemberChain(node['callee']);
   if (chain === null) {
     return false;
   }
   const [first, second] = chain;
-  if (chain.length === 1 && first === "setTimeout") {
+  if (chain.length === 1 && first === 'setTimeout') {
     const binding = namedImports?.get(first);
     return binding === undefined || !TIMERS_PROMISES_MODULE_RE.test(binding.source);
   }
@@ -87,7 +87,7 @@ function isCallbackStyleSetTimeout(
     chain.length === 2 &&
     first !== undefined &&
     GLOBAL_TIMER_OBJECTS.has(first) &&
-    second === "setTimeout"
+    second === 'setTimeout'
   ) {
     return true;
   }
@@ -96,15 +96,15 @@ function isCallbackStyleSetTimeout(
     return (
       binding !== undefined &&
       TIMERS_CALLBACK_MODULE_RE.test(binding.source) &&
-      binding.importedName === "setTimeout"
+      binding.importedName === 'setTimeout'
     );
   }
-  if (chain.length === 2 && first !== undefined && second === "setTimeout") {
+  if (chain.length === 2 && first !== undefined && second === 'setTimeout') {
     const binding = namedImports?.get(first);
     if (
       binding !== undefined &&
       TIMERS_CALLBACK_MODULE_RE.test(binding.source) &&
-      binding.importedName === "default"
+      binding.importedName === 'default'
     ) {
       return true;
     }
@@ -123,29 +123,29 @@ export function classifyDirectSleepCall(
   namedImports?: ReadonlyMap<string, ImportBinding>,
   namespaceImports?: ReadonlyMap<string, string>,
 ): SleepKind {
-  if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
+  if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') {
     return null;
   }
   if (isCallbackStyleSetTimeout(node, namedImports, namespaceImports)) {
-    return isFailureDeadlineTimeout(node) ? null : "timer";
+    return isFailureDeadlineTimeout(node) ? null : 'timer';
   }
-  const callee = node["callee"];
-  const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
+  const callee = node['callee'];
+  const args = Array.isArray(node['arguments']) ? node['arguments'] : [];
   const chain = getCrossAstMemberChain(callee);
 
   if (chain !== null) {
     const [first, second, third] = chain;
-    if (chain.length === 2 && first === "Bun" && (second === "sleep" || second === "sleepSync")) {
-      return "wallclock";
+    if (chain.length === 2 && first === 'Bun' && (second === 'sleep' || second === 'sleepSync')) {
+      return 'wallclock';
     }
     if (chain.length === 1 && first !== undefined && namedImports) {
       const binding = namedImports.get(first);
       if (
         binding &&
         TIMERS_PROMISES_MODULE_RE.test(binding.source) &&
-        binding.importedName === "setTimeout"
+        binding.importedName === 'setTimeout'
       ) {
-        return "timer";
+        return 'timer';
       }
     }
     if (first !== undefined && namedImports) {
@@ -153,10 +153,10 @@ export function classifyDirectSleepCall(
       if (
         binding &&
         TIMERS_PROMISES_MODULE_RE.test(binding.source) &&
-        ((binding.importedName === "default" && second === "setTimeout") ||
-          (binding.importedName === "scheduler" && second === "wait"))
+        ((binding.importedName === 'default' && second === 'setTimeout') ||
+          (binding.importedName === 'scheduler' && second === 'wait'))
       ) {
-        return "timer";
+        return 'timer';
       }
     }
     if (first !== undefined && namespaceImports) {
@@ -164,57 +164,57 @@ export function classifyDirectSleepCall(
       if (
         source !== undefined &&
         TIMERS_PROMISES_MODULE_RE.test(source) &&
-        ((chain.length === 2 && second === "setTimeout") ||
-          (chain.length === 3 && second === "scheduler" && third === "wait"))
+        ((chain.length === 2 && second === 'setTimeout') ||
+          (chain.length === 3 && second === 'scheduler' && third === 'wait'))
       ) {
-        return "timer";
+        return 'timer';
       }
     }
   }
 
   const method = getCalledMethodName(callee);
-  if (method === "waitForTimeout") {
-    return "playwright";
+  if (method === 'waitForTimeout') {
+    return 'playwright';
   }
   if (
-    method === "waitForLoadState" &&
+    method === 'waitForLoadState' &&
     args.length >= 1 &&
-    getAnyStaticString(args[0]) === "networkidle"
+    getAnyStaticString(args[0]) === 'networkidle'
   ) {
-    return "playwright";
+    return 'playwright';
   }
   if (method !== null && NETWORKIDLE_OPTION_METHODS.has(method)) {
-    const optsIndex = method === "goto" ? 1 : 0;
+    const optsIndex = method === 'goto' ? 1 : 0;
     if (args[optsIndex] !== undefined && hasNetworkIdleWaitUntil(args[optsIndex])) {
-      return "playwright";
+      return 'playwright';
     }
   }
   return null;
 }
 
-function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown | null {
-  if (exportName === "*") {
+function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown {
+  if (exportName === '*') {
     return ast.body;
   }
   for (const stmt of ast.body) {
-    if (stmt.type === "ExportDefaultDeclaration" && exportName === "default") {
+    if (stmt.type === 'ExportDefaultDeclaration' && exportName === 'default') {
       const decl = unwrapExpression(stmt.declaration);
-      if (decl?.type === "Identifier" && typeof decl["name"] === "string") {
-        return findLocalDeclaration(ast, decl["name"]);
+      if (decl?.type === 'Identifier' && typeof decl['name'] === 'string') {
+        return findLocalDeclaration(ast, decl['name']);
       }
       return stmt.declaration;
     }
-    if (stmt.type !== "ExportNamedDeclaration" || stmt.source) {
+    if (stmt.type !== 'ExportNamedDeclaration' || stmt.source) {
       continue;
     }
     if (stmt.declaration) {
       const decl = stmt.declaration;
-      if (decl.type === "FunctionDeclaration" && decl.id?.name === exportName) {
+      if (decl.type === 'FunctionDeclaration' && decl.id?.name === exportName) {
         return decl;
       }
-      if (decl.type === "VariableDeclaration") {
+      if (decl.type === 'VariableDeclaration') {
         for (const declarator of decl.declarations) {
-          if (declarator.id.type === "Identifier" && declarator.id.name === exportName) {
+          if (declarator.id.type === 'Identifier' && declarator.id.name === exportName) {
             return declarator.init ?? null;
           }
         }
@@ -222,10 +222,10 @@ function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown | 
     }
     for (const spec of stmt.specifiers) {
       if (
-        spec.type === "ExportSpecifier" &&
-        getAnyPropertyKey({ type: "Property", key: spec.exported }) === exportName
+        spec.type === 'ExportSpecifier' &&
+        getAnyPropertyKey({ type: 'Property', key: spec.exported }) === exportName
       ) {
-        const localName = getAnyPropertyKey({ type: "Property", key: spec.local });
+        const localName = getAnyPropertyKey({ type: 'Property', key: spec.local });
         if (localName !== null) {
           return findLocalDeclaration(ast, localName);
         }
@@ -235,14 +235,14 @@ function findExportedSubtree(ast: ParsedProgram, exportName: string): unknown | 
   return null;
 }
 
-function findLocalDeclaration(ast: ParsedProgram, localName: string): unknown | null {
+function findLocalDeclaration(ast: ParsedProgram, localName: string): unknown {
   for (const stmt of ast.body) {
-    if (stmt.type === "FunctionDeclaration" && stmt.id?.name === localName) {
+    if (stmt.type === 'FunctionDeclaration' && stmt.id?.name === localName) {
       return stmt;
     }
-    if (stmt.type === "VariableDeclaration") {
+    if (stmt.type === 'VariableDeclaration') {
       for (const declarator of stmt.declarations) {
-        if (declarator.id.type === "Identifier" && declarator.id.name === localName) {
+        if (declarator.id.type === 'Identifier' && declarator.id.name === localName) {
           return declarator.init ?? null;
         }
       }
@@ -252,11 +252,11 @@ function findLocalDeclaration(ast: ParsedProgram, localName: string): unknown | 
 }
 
 function strongerSleepKind(current: SleepKind, candidate: SleepKind): SleepKind {
-  if (candidate === "playwright" || current === "playwright") {
-    return "playwright";
+  if (candidate === 'playwright' || current === 'playwright') {
+    return 'playwright';
   }
-  if (candidate === "wallclock" || current === "wallclock") {
-    return "wallclock";
+  if (candidate === 'wallclock' || current === 'wallclock') {
+    return 'wallclock';
   }
   return candidate ?? current;
 }
@@ -269,46 +269,46 @@ function classifySubtreeSleep(
   visitedLocals: Set<string>,
 ): SleepKind {
   const visit = (value: unknown, resolveNames: ReadonlySet<string>): SleepKind => {
-    if (!value || typeof value !== "object") {
+    if (!value || typeof value !== 'object') {
       return null;
     }
     if (Array.isArray(value)) {
       let best: SleepKind = null;
       for (const item of value) {
         best = strongerSleepKind(best, visit(item, resolveNames));
-        if (best === "playwright") {
+        if (best === 'playwright') {
           return best;
         }
       }
       return best;
     }
     const rec = value as Record<string, unknown>;
-    if (typeof rec["type"] !== "string") {
+    if (typeof rec['type'] !== 'string') {
       return null;
     }
     const node = rec as EstreeNode;
-    if (node.type === "NewExpression") {
-      const callee = unwrapExpression(node["callee"]);
-      const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
+    if (node.type === 'NewExpression') {
+      const callee = unwrapExpression(node['callee']);
+      const args = Array.isArray(node['arguments']) ? node['arguments'] : [];
       const executor = unwrapExpression(args[0]);
       if (
-        callee?.type === "Identifier" &&
-        callee["name"] === "Promise" &&
+        callee?.type === 'Identifier' &&
+        callee['name'] === 'Promise' &&
         executor &&
-        (executor.type === "ArrowFunctionExpression" || executor.type === "FunctionExpression") &&
-        Array.isArray(executor["params"])
+        (executor.type === 'ArrowFunctionExpression' || executor.type === 'FunctionExpression') &&
+        Array.isArray(executor['params'])
       ) {
-        const firstParam = unwrapExpression(executor["params"][0]);
-        if (firstParam?.type === "Identifier" && typeof firstParam["name"] === "string") {
+        const firstParam = unwrapExpression(executor['params'][0]);
+        if (firstParam?.type === 'Identifier' && typeof firstParam['name'] === 'string') {
           const nextResolveNames = new Set(resolveNames);
-          nextResolveNames.add(firstParam["name"]);
-          let best = visit(executor["body"], nextResolveNames);
-          if (best === "playwright") {
+          nextResolveNames.add(firstParam['name']);
+          let best = visit(executor['body'], nextResolveNames);
+          if (best === 'playwright') {
             return best;
           }
           for (const extraArg of args.slice(1)) {
             best = strongerSleepKind(best, visit(extraArg, resolveNames));
-            if (best === "playwright") {
+            if (best === 'playwright') {
               return best;
             }
           }
@@ -318,16 +318,16 @@ function classifySubtreeSleep(
     }
     let best: SleepKind = isCallbackStyleSetTimeout(node, named, namespaces)
       ? isPromiseSleepWrapperCall(node, resolveNames)
-        ? "timer"
+        ? 'timer'
         : null
       : classifyDirectSleepCall(node, named, namespaces);
-    if (best === "playwright") {
+    if (best === 'playwright') {
       return best;
     }
-    if (node.type === "CallExpression" || node.type === "OptionalCallExpression") {
-      const callee = unwrapExpression(node["callee"]);
-      if (callee?.type === "Identifier" && typeof callee["name"] === "string") {
-        const localName = callee["name"];
+    if (node.type === 'CallExpression' || node.type === 'OptionalCallExpression') {
+      const callee = unwrapExpression(node['callee']);
+      if (callee?.type === 'Identifier' && typeof callee['name'] === 'string') {
+        const localName = callee['name'];
         if (!named.has(localName) && !namespaces.has(localName) && !visitedLocals.has(localName)) {
           const localDecl = findLocalDeclaration(ast, localName);
           if (localDecl !== null) {
@@ -336,7 +336,7 @@ function classifySubtreeSleep(
               best,
               classifySubtreeSleep(ast, localDecl, named, namespaces, visitedLocals),
             );
-            if (best === "playwright") {
+            if (best === 'playwright') {
               return best;
             }
           }
@@ -348,7 +348,7 @@ function classifySubtreeSleep(
         continue;
       }
       best = strongerSleepKind(best, visit(child, resolveNames));
-      if (best === "playwright") {
+      if (best === 'playwright') {
         return best;
       }
     }
@@ -371,7 +371,7 @@ export function classifyExportedHelperSleep(ast: ParsedProgram, exportName: stri
     return null;
   }
   const visitedLocals = new Set<string>();
-  if (exportName !== "*" && exportName !== "default") {
+  if (exportName !== '*' && exportName !== 'default') {
     visitedLocals.add(exportName);
   }
   return classifySubtreeSleep(ast, target, named, namespaces, visitedLocals);
