@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.1.2](https://github.com/judexlabs/remand/compare/@judexlabs/remand-lint@0.1.1...@judexlabs/remand-lint@0.1.2) - 2026-12-24
+
+### Bug Fixes
+
+- **remand-lint:** Ignore cancellable clearTimeout guards and DI default sleep params ([f1e2510](https://github.com/judexlabs/remand/commit/f1e25100e382ebc7e7aa0d10c9bcdd43c5cf40bd))
+
 ## [0.1.1](https://github.com/judexlabs/remand/compare/@judexlabs/remand-lint@0.1.0...@judexlabs/remand-lint@0.1.1) - 2026-12-24
 
 ### Bug Fixes
