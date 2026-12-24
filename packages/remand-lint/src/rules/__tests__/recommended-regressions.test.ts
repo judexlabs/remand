@@ -228,6 +228,38 @@ describe("recommended rules — fix round 1 regressions (Oxlint + ESLint)", () =
           filename: "src/features/deadline-guard.test.ts",
           code: 'await new Promise((resolve, reject) => {\n  const timer = setTimeout(() => {\n    cleanup();\n    reject(new Error("timeout"));\n  }, 5000);\n  onEvent(resolve);\n  void timer;\n});\n',
         },
+        {
+          filename: "src/features/node-timers-named-factory.test.ts",
+          files: {
+            "src/features/node-timers-client.ts":
+              'import { setTimeout } from "node:timers";\nexport function createClient() {\n  const controller = new AbortController();\n  const timer = setTimeout(() => controller.abort(), 5000);\n  return { controller, timer };\n}\n',
+          },
+          code: 'import { createClient } from "./node-timers-client";\nconst client = createClient();\nvoid client;\n',
+        },
+        {
+          filename: "src/features/node-timers-default-factory.test.ts",
+          files: {
+            "src/features/node-timers-default.ts":
+              'import timers from "node:timers";\nexport function createClient(ping: () => void) {\n  return timers.setTimeout(() => ping(), 1000);\n}\n',
+          },
+          code: 'import { createClient } from "./node-timers-default";\ncreateClient(() => {});\n',
+        },
+        {
+          filename: "src/features/node-timers-ns-factory.test.ts",
+          files: {
+            "src/features/node-timers-ns.ts":
+              'import * as timers from "node:timers";\nexport function createClient() {\n  const controller = new AbortController();\n  return timers.setTimeout(() => controller.abort(), 5000);\n}\n',
+          },
+          code: 'import { createClient } from "./node-timers-ns";\ncreateClient();\n',
+        },
+        {
+          filename: "src/features/node-timers-deadline-guard.test.ts",
+          code: 'import { setTimeout } from "node:timers";\nawait new Promise((resolve, reject) => {\n  const timer = setTimeout(() => {\n    cleanup();\n    reject(new Error("timeout"));\n  }, 5000);\n  onEvent(resolve);\n  void timer;\n});\n',
+        },
+        {
+          filename: "src/features/node-timers-default-deadline-guard.test.ts",
+          code: 'import timers from "node:timers";\nconst controller = new AbortController();\ntimers.setTimeout(() => controller.abort(), 5000);\n',
+        },
       ],
       invalid: [
         {
@@ -239,6 +271,34 @@ describe("recommended rules — fix round 1 regressions (Oxlint + ESLint)", () =
           filename: "src/features/direct-callback-timer.test.ts",
           code: "setTimeout(() => done(), 10);\n",
           errors: [{ line: 1, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/node-timers-direct-callback.test.ts",
+          code: 'import { setTimeout } from "node:timers";\nsetTimeout(() => done(), 10);\n',
+          errors: [{ line: 2, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/node-timers-sleep-wrapper.test.ts",
+          files: {
+            "src/features/helpers/node-timers-sleep.ts":
+              'import { setTimeout as schedule } from "node:timers";\nexport const sleep = (ms: number) => new Promise((resolve) => schedule(resolve, ms));\n',
+          },
+          code: 'import { sleep } from "./helpers/node-timers-sleep";\nawait sleep(10);\n',
+          errors: [{ line: 2, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/timers-promises-helper.test.ts",
+          files: {
+            "src/features/helpers/timers-promises.ts":
+              'import { setTimeout as delay } from "node:timers/promises";\nexport const wait = (ms: number) => delay(ms);\n',
+          },
+          code: 'import { wait } from "./helpers/timers-promises";\nawait wait(10);\n',
+          errors: [{ line: 2, messageIncludes: "Why:" }],
+        },
+        {
+          filename: "src/features/timers-promises-direct.test.ts",
+          code: 'import { setTimeout } from "node:timers/promises";\nawait setTimeout(10);\n',
+          errors: [{ line: 2, messageIncludes: "Why:" }],
         },
         {
           filename: "src/features/rel-sleep-wrapper.test.ts",

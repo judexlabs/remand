@@ -7,8 +7,15 @@ import {
   getAnyStaticString,
   type ImportBinding,
 } from "./rule-utils.js";
+import {
+  getCalledMethodName,
+  isFailureDeadlineTimeout,
+  isPromiseSleepWrapperCall,
+  SLEEP_WALK_SKIP,
+} from "./sleep-predicates.js";
 
-const TIMERS_MODULE_RE = /^(?:node:)?timers(?:\/promises)?$/;
+const TIMERS_CALLBACK_MODULE_RE = /^(?:node:)?timers$/;
+const TIMERS_PROMISES_MODULE_RE = /^(?:node:)?timers\/promises$/;
 const GLOBAL_TIMER_OBJECTS = new Set(["globalThis", "window", "self"]);
 const NETWORKIDLE_OPTION_METHODS = new Set(["goto", "reload", "waitForNavigation"]);
 
@@ -54,37 +61,15 @@ function getCrossAstMemberChain(node: unknown): string[] | null {
   return null;
 }
 
-function getCalledMethodName(callee: unknown): string | null {
-  if (!callee || typeof callee !== "object") {
-    return null;
-  }
-  const rec = callee as Record<string, unknown>;
-  if (rec["type"] !== "MemberExpression" && rec["type"] !== "OptionalMemberExpression") {
-    return null;
-  }
-  if (rec["computed"]) {
-    return getAnyStaticString(rec["property"]);
-  }
-  const prop = rec["property"] as Record<string, unknown> | undefined;
-  return prop?.["type"] === "Identifier" && typeof prop["name"] === "string" ? prop["name"] : null;
-}
-
 function hasNetworkIdleWaitUntil(arg: unknown): boolean {
   const prop = findObjectProperty(arg, "waitUntil");
   return prop !== null && getAnyStaticString(prop["value"]) === "networkidle";
 }
 
-function isTimersModuleNamedImport(
-  name: string,
-  namedImports?: ReadonlyMap<string, ImportBinding>,
-): boolean {
-  const binding = namedImports?.get(name);
-  return binding !== undefined && TIMERS_MODULE_RE.test(binding.source);
-}
-
 function isCallbackStyleSetTimeout(
   node: EstreeNode,
   namedImports?: ReadonlyMap<string, ImportBinding>,
+  namespaceImports?: ReadonlyMap<string, string>,
 ): boolean {
   if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
     return false;
@@ -95,107 +80,38 @@ function isCallbackStyleSetTimeout(
   }
   const [first, second] = chain;
   if (chain.length === 1 && first === "setTimeout") {
-    return !isTimersModuleNamedImport(first, namedImports);
+    const binding = namedImports?.get(first);
+    return binding === undefined || !TIMERS_PROMISES_MODULE_RE.test(binding.source);
   }
-  return (
+  if (
     chain.length === 2 &&
     first !== undefined &&
     GLOBAL_TIMER_OBJECTS.has(first) &&
     second === "setTimeout"
-  );
-}
-
-function walkSubtreeNodes(value: unknown, visitor: (node: EstreeNode) => void): void {
-  if (!value || typeof value !== "object") {
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      walkSubtreeNodes(item, visitor);
-    }
-    return;
-  }
-  const rec = value as Record<string, unknown>;
-  if (typeof rec["type"] !== "string") {
-    return;
-  }
-  visitor(rec as EstreeNode);
-  for (const [key, child] of Object.entries(rec)) {
-    if (SLEEP_WALK_SKIP.has(key)) {
-      continue;
-    }
-    walkSubtreeNodes(child, visitor);
-  }
-}
-
-function isFailureDeadlineTimeout(callNode: EstreeNode): boolean {
-  const args = Array.isArray(callNode["arguments"]) ? callNode["arguments"] : [];
-  const callback = unwrapExpression(args[0]);
-  if (
-    !callback ||
-    (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression")
   ) {
-    return false;
+    return true;
   }
-  let hasFailure = false;
-  let hasResolve = false;
-  walkSubtreeNodes(callback["body"], (node) => {
-    if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
-      return;
-    }
-    const callee = unwrapExpression(node["callee"]);
-    if (callee?.type === "Identifier") {
-      if (callee["name"] === "resolve") {
-        hasResolve = true;
-      } else if (callee["name"] === "reject") {
-        hasFailure = true;
-      }
-      return;
-    }
-    const method = getCalledMethodName(callee);
-    if (method === "abort" || method === "kill") {
-      hasFailure = true;
-    }
-  });
-  return hasFailure && !hasResolve;
-}
-
-function isPromiseSleepWrapperCall(
-  callNode: EstreeNode,
-  enclosingPromiseResolveNames: ReadonlySet<string>,
-): boolean {
-  if (enclosingPromiseResolveNames.size === 0) {
-    return false;
+  if (chain.length === 1 && first !== undefined && namedImports) {
+    const binding = namedImports.get(first);
+    return (
+      binding !== undefined &&
+      TIMERS_CALLBACK_MODULE_RE.test(binding.source) &&
+      binding.importedName === "setTimeout"
+    );
   }
-  const args = Array.isArray(callNode["arguments"]) ? callNode["arguments"] : [];
-  const firstArg = unwrapExpression(args[0]);
-  if (!firstArg) {
-    return false;
-  }
-  if (firstArg.type === "Identifier" && typeof firstArg["name"] === "string") {
-    return enclosingPromiseResolveNames.has(firstArg["name"]);
-  }
-  if (firstArg.type !== "ArrowFunctionExpression" && firstArg.type !== "FunctionExpression") {
-    return false;
-  }
-  let callsResolve = false;
-  walkSubtreeNodes(firstArg["body"], (node) => {
-    if (callsResolve) {
-      return;
-    }
-    if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
-      return;
-    }
-    const callee = unwrapExpression(node["callee"]);
+  if (chain.length === 2 && first !== undefined && second === "setTimeout") {
+    const binding = namedImports?.get(first);
     if (
-      callee?.type === "Identifier" &&
-      typeof callee["name"] === "string" &&
-      enclosingPromiseResolveNames.has(callee["name"])
+      binding !== undefined &&
+      TIMERS_CALLBACK_MODULE_RE.test(binding.source) &&
+      binding.importedName === "default"
     ) {
-      callsResolve = true;
+      return true;
     }
-  });
-  return callsResolve;
+    const source = namespaceImports?.get(first);
+    return source !== undefined && TIMERS_CALLBACK_MODULE_RE.test(source);
+  }
+  return false;
 }
 
 /**
@@ -210,26 +126,15 @@ export function classifyDirectSleepCall(
   if (node.type !== "CallExpression" && node.type !== "OptionalCallExpression") {
     return null;
   }
+  if (isCallbackStyleSetTimeout(node, namedImports, namespaceImports)) {
+    return isFailureDeadlineTimeout(node) ? null : "timer";
+  }
   const callee = node["callee"];
   const args = Array.isArray(node["arguments"]) ? node["arguments"] : [];
   const chain = getCrossAstMemberChain(callee);
 
   if (chain !== null) {
     const [first, second, third] = chain;
-    if (chain.length === 1 && first === "setTimeout") {
-      if (!isTimersModuleNamedImport(first, namedImports)) {
-        return isFailureDeadlineTimeout(node) ? null : "timer";
-      }
-      return "timer";
-    }
-    if (
-      chain.length === 2 &&
-      first !== undefined &&
-      GLOBAL_TIMER_OBJECTS.has(first) &&
-      second === "setTimeout"
-    ) {
-      return isFailureDeadlineTimeout(node) ? null : "timer";
-    }
     if (chain.length === 2 && first === "Bun" && (second === "sleep" || second === "sleepSync")) {
       return "wallclock";
     }
@@ -237,7 +142,7 @@ export function classifyDirectSleepCall(
       const binding = namedImports.get(first);
       if (
         binding &&
-        TIMERS_MODULE_RE.test(binding.source) &&
+        TIMERS_PROMISES_MODULE_RE.test(binding.source) &&
         binding.importedName === "setTimeout"
       ) {
         return "timer";
@@ -247,7 +152,7 @@ export function classifyDirectSleepCall(
       const binding = namedImports.get(first);
       if (
         binding &&
-        TIMERS_MODULE_RE.test(binding.source) &&
+        TIMERS_PROMISES_MODULE_RE.test(binding.source) &&
         ((binding.importedName === "default" && second === "setTimeout") ||
           (binding.importedName === "scheduler" && second === "wait"))
       ) {
@@ -258,7 +163,7 @@ export function classifyDirectSleepCall(
       const source = namespaceImports.get(first);
       if (
         source !== undefined &&
-        TIMERS_MODULE_RE.test(source) &&
+        TIMERS_PROMISES_MODULE_RE.test(source) &&
         ((chain.length === 2 && second === "setTimeout") ||
           (chain.length === 3 && second === "scheduler" && third === "wait"))
       ) {
@@ -346,23 +251,6 @@ function findLocalDeclaration(ast: ParsedProgram, localName: string): unknown | 
   return null;
 }
 
-const SLEEP_WALK_SKIP = new Set([
-  "loc",
-  "range",
-  "start",
-  "end",
-  "parent",
-  "tokens",
-  "comments",
-  "typeAnnotation",
-  "typeParameters",
-  "typeArguments",
-  "superTypeParameters",
-  "superTypeArguments",
-  "returnType",
-  "implements",
-]);
-
 function strongerSleepKind(current: SleepKind, candidate: SleepKind): SleepKind {
   if (candidate === "playwright" || current === "playwright") {
     return "playwright";
@@ -428,7 +316,7 @@ function classifySubtreeSleep(
         }
       }
     }
-    let best: SleepKind = isCallbackStyleSetTimeout(node, named)
+    let best: SleepKind = isCallbackStyleSetTimeout(node, named, namespaces)
       ? isPromiseSleepWrapperCall(node, resolveNames)
         ? "timer"
         : null
