@@ -1,112 +1,56 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
-use serde::Deserialize;
 
 use crate::process::{
     AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
-    changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
+    changed_scope_for_stack, chunk_paths_for_argv, format_diagnostic, normalize_diag_path,
     run_spec, tool_crash_diagnostic,
 };
-use crate::{AdapterCheckOutput, DetectedStack, LanguageAdapter};
+use crate::tools::{SystemToolProvisioner, ToolError, ToolId, ToolProvisioner};
+use crate::{
+    AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
+    build_ignore_set, filter_non_ignored_targets, tool_error_diagnostics, walk_stack_files,
+};
 
 const GO_EXTENSIONS: &[&str] = &[".go"];
 
-pub struct GoAdapter<R: CommandRunner = SystemCommandRunner> {
+pub struct GoAdapter<
+    R: CommandRunner = SystemCommandRunner,
+    P: ToolProvisioner = SystemToolProvisioner,
+> {
     runner: R,
+    tools: P,
 }
 
-impl Default for GoAdapter<SystemCommandRunner> {
+impl Default for GoAdapter<SystemCommandRunner, SystemToolProvisioner> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl GoAdapter<SystemCommandRunner> {
+impl GoAdapter<SystemCommandRunner, SystemToolProvisioner> {
     pub fn new() -> Self {
         Self {
             runner: SystemCommandRunner,
+            tools: SystemToolProvisioner::new(),
         }
     }
 }
 
-impl<R: CommandRunner> GoAdapter<R> {
-    pub fn with_runner(runner: R) -> Self {
-        Self { runner }
+impl<R: CommandRunner, P: ToolProvisioner> GoAdapter<R, P> {
+    pub fn with_runner_and_tools(runner: R, tools: P) -> Self {
+        Self { runner, tools }
     }
 
     pub fn runner(&self) -> &R {
         &self.runner
     }
 
-    fn is_golangci_v2(&self, cwd: &Path) -> bool {
-        let Ok(out) = run_spec(
-            &self.runner,
-            PathBuf::from("golangci-lint"),
-            vec!["version".to_owned()],
-            cwd,
-        ) else {
-            return false;
-        };
-        let combined = format!("{} {}", out.stdout, out.stderr);
-        combined.contains("version 2.")
-            || combined.contains("version v2.")
-            || combined
-                .split_whitespace()
-                .any(|tok| tok.starts_with("v2.") || tok.starts_with("2."))
-    }
-
-    fn run_gofmt(
-        &self,
-        stack: &DetectedStack,
-        config: &RemandConfig,
-        check_only: bool,
-        targets: &[String],
-    ) -> Vec<Diagnostic> {
-        if !self.runner.exists(Path::new("gofmt"), &stack.root) {
-            return missing_tool_diagnostic("go", "gofmt", &stack.scope, config)
-                .into_iter()
-                .collect();
-        }
-        let mut args = vec![if check_only { "-l" } else { "-w" }.to_owned()];
-        if targets.is_empty() {
-            args.push(".".to_owned());
-        } else {
-            args.extend(targets.iter().cloned());
-        }
-
-        match run_spec(&self.runner, PathBuf::from("gofmt"), args, &stack.root) {
-            Ok(out) if out.status != 0 => vec![tool_crash_diagnostic(
-                "gofmt",
-                &stack.scope,
-                out.status,
-                &out.stdout,
-                &out.stderr,
-                "gofmt exited non-zero",
-            )],
-            Ok(out) if check_only => out
-                .stdout
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(|file| {
-                    let norm = normalize_diag_path(file, &stack.root, &stack.scope);
-                    format_diagnostic("gofmt", &norm, 1, "gofmt -w .")
-                })
-                .collect(),
-            Ok(_) => Vec::new(),
-            Err(err) => vec![tool_crash_diagnostic(
-                "gofmt",
-                &stack.scope,
-                -1,
-                "",
-                &err.to_string(),
-                "failed to launch gofmt",
-            )],
-        }
+    pub fn tools(&self) -> &P {
+        &self.tools
     }
 
     fn run_go_vet(&self, stack: &DetectedStack) -> Vec<Diagnostic> {
@@ -136,78 +80,80 @@ impl<R: CommandRunner> GoAdapter<R> {
     }
 }
 
-impl<R: CommandRunner> LanguageAdapter for GoAdapter<R> {
-    fn language(&self) -> &'static str {
+impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for GoAdapter<R, P> {
+    fn language(&self) -> &str {
         "go"
     }
 
-    fn check(
+    fn lint(
         &self,
         stack: &DetectedStack,
         config: &RemandConfig,
-        changed_files: Option<&[PathBuf]>,
+        opts: &AdapterRunOptions<'_>,
     ) -> AdapterCheckOutput {
-        let targets = match changed_scope_for_stack(stack, changed_files, GO_EXTENSIONS) {
-            ChangedScope::Skip => return AdapterCheckOutput::default(),
-            ChangedScope::Full => Vec::new(),
-            ChangedScope::Files(list) => list,
-        };
+        if matches!(
+            changed_scope_for_stack(stack, opts.changed_files, GO_EXTENSIONS),
+            ChangedScope::Skip
+        ) {
+            return AdapterCheckOutput::default();
+        }
 
-        let mut diagnostics = if self.runner.exists(Path::new("golangci-lint"), &stack.root) {
-            let mut args = vec!["run".to_owned()];
-            if self.is_golangci_v2(&stack.root) {
-                args.push("--output.json.path=stdout".to_owned());
-            } else {
-                args.push("--out-format=json".to_owned());
-            }
-            match run_spec(
-                &self.runner,
-                PathBuf::from("golangci-lint"),
-                args,
-                &stack.root,
-            ) {
-                Ok(out) => match parse_golangci_lint_json(&out.stdout, &stack.root, &stack.scope) {
-                    Ok(list) if !list.is_empty() || out.status == 0 => list,
-                    Ok(_) => vec![tool_crash_diagnostic(
-                        "golangci-lint",
-                        &stack.scope,
-                        out.status,
-                        &out.stdout,
-                        &out.stderr,
-                        "golangci-lint exited non-zero without emitting diagnostics",
-                    )],
-                    Err(reason) => vec![tool_crash_diagnostic(
-                        "golangci-lint",
-                        &stack.scope,
-                        out.status,
-                        &out.stdout,
-                        &out.stderr,
-                        &reason,
-                    )],
-                },
-                Err(err) => vec![tool_crash_diagnostic(
-                    "golangci-lint",
-                    &stack.scope,
-                    -1,
-                    "",
-                    &err.to_string(),
-                    "failed to launch golangci-lint",
-                )],
-            }
-        } else if config.languages.go.allow_go_vet_fallback
-            && self.runner.exists(Path::new("go"), &stack.root)
+        let diagnostics = match self
+            .tools
+            .resolve(&ToolId::GolangciLint, config, opts.offline)
         {
-            self.run_go_vet(stack)
-        } else {
-            return AdapterCheckOutput {
-                diagnostics: missing_tool_diagnostic("go", "golangci-lint", &stack.scope, config)
-                    .into_iter()
-                    .collect(),
-                ..AdapterCheckOutput::default()
-            };
+            Ok(tool) => {
+                let mut args = vec![
+                    "run".to_owned(),
+                    "--no-config".to_owned(),
+                    "--output.json.path=stdout".to_owned(),
+                ];
+                if opts.fix {
+                    args.push("--fix".to_owned());
+                }
+                match run_spec(&self.runner, tool.bin_path, args, &stack.root) {
+                    Ok(out) => {
+                        match parse_golangci_lint_json(&out.stdout, &stack.root, &stack.scope) {
+                            Ok(list) if !list.is_empty() || out.status == 0 => list,
+                            Ok(_) => vec![tool_crash_diagnostic(
+                                "golangci-lint",
+                                &stack.scope,
+                                out.status,
+                                &out.stdout,
+                                &out.stderr,
+                                "golangci-lint exited non-zero without emitting diagnostics",
+                            )],
+                            Err(reason) => vec![tool_crash_diagnostic(
+                                "golangci-lint",
+                                &stack.scope,
+                                out.status,
+                                &out.stdout,
+                                &out.stderr,
+                                &reason,
+                            )],
+                        }
+                    }
+                    Err(err) => vec![tool_crash_diagnostic(
+                        "golangci-lint",
+                        &stack.scope,
+                        -1,
+                        "",
+                        &err.to_string(),
+                        "failed to launch golangci-lint",
+                    )],
+                }
+            }
+            Err(err)
+                if matches!(
+                    err,
+                    ToolError::OfflineOrDisabled { .. } | ToolError::MissingRuntime { .. }
+                ) && config.languages.go.allow_go_vet_fallback
+                    && self.runner.exists(Path::new("go"), &stack.root) =>
+            {
+                self.run_go_vet(stack)
+            }
+            Err(err) => tool_error_diagnostics("go", &stack.scope, config, &err),
         };
-
-        diagnostics.extend(self.run_gofmt(stack, config, true, &targets));
 
         AdapterCheckOutput {
             diagnostics,
@@ -220,8 +166,72 @@ impl<R: CommandRunner> LanguageAdapter for GoAdapter<R> {
         stack: &DetectedStack,
         config: &RemandConfig,
         check_only: bool,
+        opts: &AdapterRunOptions<'_>,
     ) -> Vec<Diagnostic> {
-        self.run_gofmt(stack, config, check_only, &[])
+        if !config.languages.go.fmt {
+            return Vec::new();
+        }
+        let targets = match changed_scope_for_stack(stack, opts.changed_files, GO_EXTENSIONS) {
+            ChangedScope::Skip => return Vec::new(),
+            ChangedScope::Full => {
+                if stack.root.is_dir() {
+                    walk_stack_files(stack, opts.repo_root, config, GO_EXTENSIONS, false, false)
+                        .files
+                } else {
+                    vec![".".to_owned()]
+                }
+            }
+            ChangedScope::Files(list) => {
+                let ignore_set = build_ignore_set(&config.ignore.paths);
+                filter_non_ignored_targets(list, stack, opts.repo_root, &ignore_set)
+            }
+        };
+        if targets.is_empty() {
+            return Vec::new();
+        }
+
+        let gofmt_tool = match self.tools.resolve(&ToolId::Gofmt, config, opts.offline) {
+            Ok(tool) => tool,
+            Err(err) => return tool_error_diagnostics("go", &stack.scope, config, &err),
+        };
+
+        let mode_flag = if check_only { "-l" } else { "-w" };
+        let mut diagnostics = Vec::new();
+        for chunk in chunk_paths_for_argv(&targets, MAX_ARGV_BYTES) {
+            let mut args = Vec::with_capacity(chunk.len().saturating_add(1));
+            args.push(mode_flag.to_owned());
+            args.extend(chunk);
+
+            match run_spec(&self.runner, gofmt_tool.bin_path.clone(), args, &stack.root) {
+                Ok(out) if out.status != 0 => diagnostics.push(tool_crash_diagnostic(
+                    "gofmt",
+                    &stack.scope,
+                    out.status,
+                    &out.stdout,
+                    &out.stderr,
+                    "gofmt exited non-zero",
+                )),
+                Ok(out) if check_only => {
+                    for line in out.stdout.lines() {
+                        let trimmed = line.trim();
+                        if !trimmed.is_empty() {
+                            let norm = normalize_diag_path(trimmed, &stack.root, &stack.scope);
+                            diagnostics.push(format_diagnostic("gofmt", &norm, 1, "gofmt -w"));
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(err) => diagnostics.push(tool_crash_diagnostic(
+                    "gofmt",
+                    &stack.scope,
+                    -1,
+                    "",
+                    &err.to_string(),
+                    "failed to launch gofmt",
+                )),
+            }
+        }
+        diagnostics
     }
 }
 
@@ -349,53 +359,4 @@ fn parse_go_vet_output(
         ));
     }
     diags
-}
-
-#[derive(Deserialize)]
-struct GoTestEvent {
-    #[serde(rename = "Action")]
-    action: String,
-    #[serde(rename = "Package")]
-    package: Option<String>,
-    #[serde(rename = "Test")]
-    test: Option<String>,
-}
-
-pub fn parse_go_test_json(stdout: &str) -> Result<(usize, usize, usize), String> {
-    let mut saw_event = false;
-    let mut outcomes: BTreeMap<(String, String), String> = BTreeMap::new();
-
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let event: GoTestEvent = serde_json::from_str(trimmed)
-            .map_err(|err| format!("invalid go test JSON event: {err}"))?;
-        saw_event = true;
-        // WHY: Ignore package-level events without `Test` so counts reflect individual tests only.
-        if let Some(test_name) = event.test.filter(|name| !name.is_empty())
-            && matches!(event.action.as_str(), "pass" | "fail" | "skip")
-        {
-            let pkg = event.package.unwrap_or_default();
-            outcomes.insert((pkg, test_name), event.action);
-        }
-    }
-
-    if !saw_event {
-        return Err("no go test JSON events produced".to_owned());
-    }
-
-    let mut passed = 0usize;
-    let mut failed = 0usize;
-    let mut skipped = 0usize;
-    for outcome in outcomes.values() {
-        match outcome.as_str() {
-            "pass" => passed += 1,
-            "fail" => failed += 1,
-            "skip" => skipped += 1,
-            _ => {}
-        }
-    }
-    Ok((passed, failed, skipped))
 }

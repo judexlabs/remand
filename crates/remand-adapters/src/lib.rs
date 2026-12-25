@@ -1,4 +1,4 @@
-//! Native toolchain adapters for TypeScript/JavaScript, Rust, Python, and Go.
+//! Native static lint and format adapters for TypeScript/JavaScript, Rust, Python, and Go.
 
 pub mod detect;
 pub mod ephemeral;
@@ -6,12 +6,14 @@ mod go;
 pub mod process;
 mod python;
 mod rust;
+mod rust_parse;
+mod support;
 pub mod tools;
 mod ts;
 mod ts_parse;
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
@@ -20,14 +22,29 @@ pub use detect::{DetectedStack, detect_stacks, has_ancestor_node_modules};
 pub use ephemeral::{
     GeneratedTsConfigs, write_python_ephemeral_config, write_ts_ephemeral_configs,
 };
-pub use go::{GoAdapter, parse_go_test_json, parse_golangci_lint_json};
+pub use go::{GoAdapter, parse_golangci_lint_json};
 pub use process::{
     CommandOutput, CommandRunner, CommandSpec, ProcessError, SystemCommandRunner,
-    chunk_paths_for_argv, tool_crash_diagnostic,
+    chunk_paths_for_argv, path_to_posix, tool_crash_diagnostic,
 };
-pub use python::{PythonAdapter, has_ruff_config, parse_ruff_json};
-pub use rust::{RustAdapter, parse_cargo_test_summary, parse_clippy_json, parse_nextest_summary};
-pub use ts::{TsAdapter, parse_eslint_json, parse_oxlint_json};
+pub use python::{PythonAdapter, parse_ruff_json};
+pub use rust::RustAdapter;
+pub use rust_parse::parse_clippy_json;
+pub(crate) use support::{
+    MAX_ARGV_BYTES, build_ignore_set, filter_non_ignored_targets, tool_error_diagnostics,
+    walk_stack_files,
+};
+use tools::ToolId;
+pub use ts::{TsAdapter, parse_oxlint_json};
+
+#[derive(Debug, Clone, Copy)]
+pub struct AdapterRunOptions<'a> {
+    pub repo_root: &'a Path,
+    pub changed_files: Option<&'a [PathBuf]>,
+    pub fix: bool,
+    pub include_fmt: bool,
+    pub offline: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdapterCheckOutput {
@@ -62,26 +79,39 @@ pub enum AdapterError {
 }
 
 pub trait LanguageAdapter: Send + Sync {
-    fn language(&self) -> &'static str;
-    fn check(
+    fn language(&self) -> &str;
+    fn lint(
         &self,
         stack: &DetectedStack,
         config: &RemandConfig,
-        changed_files: Option<&[PathBuf]>,
+        opts: &AdapterRunOptions<'_>,
     ) -> AdapterCheckOutput;
     fn fmt(
         &self,
         stack: &DetectedStack,
         config: &RemandConfig,
         check_only: bool,
+        opts: &AdapterRunOptions<'_>,
     ) -> Vec<Diagnostic>;
 }
 
 pub fn run_adapters_check(
     stacks: &[DetectedStack],
     config: &RemandConfig,
-    changed_files: Option<&[PathBuf]>,
+    opts: &AdapterRunOptions<'_>,
 ) -> AdapterCheckOutput {
+    run_adapters_check_with(stacks, config, opts, adapter_for_language)
+}
+
+fn run_adapters_check_with<F>(
+    stacks: &[DetectedStack],
+    config: &RemandConfig,
+    opts: &AdapterRunOptions<'_>,
+    factory: F,
+) -> AdapterCheckOutput
+where
+    F: Fn(&str) -> Option<Box<dyn LanguageAdapter>> + Sync,
+{
     let mut combined = AdapterCheckOutput::default();
     let results: Vec<AdapterCheckOutput> = std::thread::scope(|scope| {
         let handles: Vec<_> = stacks
@@ -89,8 +119,17 @@ pub fn run_adapters_check(
             .map(|stack| {
                 let lang = stack.language.clone();
                 let stack_scope = stack.scope.clone();
-                let handle = scope.spawn(move || match adapter_for_language(&stack.language) {
-                    Some(adapter) => adapter.check(stack, config, changed_files),
+                let factory_ref = &factory;
+                let handle = scope.spawn(move || match factory_ref(&stack.language) {
+                    Some(adapter) => {
+                        let mut out = adapter.lint(stack, config, opts);
+                        if opts.include_fmt {
+                            let check_only = !opts.fix;
+                            out.diagnostics
+                                .extend(adapter.fmt(stack, config, check_only, opts));
+                        }
+                        out
+                    }
                     None => AdapterCheckOutput::default(),
                 });
                 (lang, stack_scope, handle)
@@ -136,6 +175,7 @@ pub fn run_adapters_fmt(
     stacks: &[DetectedStack],
     config: &RemandConfig,
     check_only: bool,
+    opts: &AdapterRunOptions<'_>,
 ) -> Vec<Diagnostic> {
     let mut diagnostics: Vec<Diagnostic> = std::thread::scope(|scope| {
         let handles: Vec<_> = stacks
@@ -144,7 +184,7 @@ pub fn run_adapters_fmt(
                 let lang = stack.language.clone();
                 let stack_scope = stack.scope.clone();
                 let handle = scope.spawn(move || match adapter_for_language(&stack.language) {
-                    Some(adapter) => adapter.fmt(stack, config, check_only),
+                    Some(adapter) => adapter.fmt(stack, config, check_only, opts),
                     None => Vec::new(),
                 });
                 (lang, stack_scope, handle)
@@ -170,6 +210,59 @@ pub fn run_adapters_fmt(
     diagnostics
 }
 
+pub fn required_tools_for_stacks(
+    stacks: &[DetectedStack],
+    config: &RemandConfig,
+    repo_root: &Path,
+) -> Vec<ToolId> {
+    let mut tools: Vec<ToolId> = Vec::new();
+    for stack in stacks {
+        match stack.language.as_str() {
+            "ts" => {
+                let (type_aware, type_check) = ts::resolve_ts_type_flags(stack, config, repo_root);
+                let needs_tsgolint = type_aware || type_check;
+                if let Some(existing) = tools
+                    .iter_mut()
+                    .find(|tool| matches!(tool, ToolId::Oxc { .. }))
+                {
+                    if let ToolId::Oxc { type_aware } = existing {
+                        *type_aware |= needs_tsgolint;
+                    }
+                } else {
+                    tools.push(ToolId::Oxc {
+                        type_aware: needs_tsgolint,
+                    });
+                }
+            }
+            "rust" => push_unique(&mut tools, ToolId::Cargo),
+            "python" => push_unique(&mut tools, ToolId::Ruff),
+            "go" => {
+                push_unique(&mut tools, ToolId::GolangciLint);
+                if config.languages.go.fmt {
+                    push_unique(&mut tools, ToolId::Gofmt);
+                }
+            }
+            other => {
+                if config
+                    .languages
+                    .custom
+                    .get(other)
+                    .is_some_and(|cfg| cfg.tool.is_some())
+                {
+                    push_unique(&mut tools, ToolId::Custom(other.to_owned()));
+                }
+            }
+        }
+    }
+    tools
+}
+
+fn push_unique(tools: &mut Vec<ToolId>, candidate: ToolId) {
+    if !tools.iter().any(|existing| existing == &candidate) {
+        tools.push(candidate);
+    }
+}
+
 fn adapter_for_language(language: &str) -> Option<Box<dyn LanguageAdapter>> {
     match language {
         "ts" => Some(Box::new(TsAdapter::new())),
@@ -191,3 +284,7 @@ fn sort_diagnostics(diagnostics: &mut [Diagnostic]) {
         ))
     });
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;

@@ -1,177 +1,170 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
 use serde::Deserialize;
 
+use crate::ephemeral::write_python_ephemeral_config;
 use crate::process::{
     AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
-    changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
+    changed_scope_for_stack, chunk_paths_for_argv, format_diagnostic, normalize_diag_path,
     run_spec, tool_crash_diagnostic,
 };
-use crate::{AdapterCheckOutput, DetectedStack, LanguageAdapter};
+use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner};
+use crate::{
+    AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
+    build_ignore_set, filter_non_ignored_targets, tool_error_diagnostics,
+};
 
-const STRICT_RUFF_SELECT: &str = "E,F,B,W,S,UP,SIM,PT,RUF";
 const PY_EXTENSIONS: &[&str] = &[".py", ".pyi"];
 
-pub struct PythonAdapter<R: CommandRunner = SystemCommandRunner> {
+pub struct PythonAdapter<
+    R: CommandRunner = SystemCommandRunner,
+    P: ToolProvisioner = SystemToolProvisioner,
+> {
     runner: R,
+    tools: P,
 }
 
-impl Default for PythonAdapter<SystemCommandRunner> {
+impl Default for PythonAdapter<SystemCommandRunner, SystemToolProvisioner> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl PythonAdapter<SystemCommandRunner> {
+impl PythonAdapter<SystemCommandRunner, SystemToolProvisioner> {
     pub fn new() -> Self {
         Self {
             runner: SystemCommandRunner,
+            tools: SystemToolProvisioner::new(),
         }
     }
 }
 
-impl<R: CommandRunner> PythonAdapter<R> {
-    pub fn with_runner(runner: R) -> Self {
-        Self { runner }
+impl<R: CommandRunner, P: ToolProvisioner> PythonAdapter<R, P> {
+    pub fn with_runner_and_tools(runner: R, tools: P) -> Self {
+        Self { runner, tools }
     }
 
     pub fn runner(&self) -> &R {
         &self.runner
     }
 
-    fn run_fmt(
-        &self,
-        stack: &DetectedStack,
-        config: &RemandConfig,
-        check_only: bool,
-        targets: &[String],
-    ) -> Vec<Diagnostic> {
-        if !self.runner.exists(Path::new("ruff"), &stack.root) {
-            return missing_tool_diagnostic("python", "ruff", &stack.scope, config)
-                .into_iter()
-                .collect();
-        }
-        let mut args = vec!["format".to_owned()];
-        if check_only {
-            args.push("--check".to_owned());
-        }
-        if targets.is_empty() {
-            args.push(".".to_owned());
-        } else {
-            args.extend(targets.iter().cloned());
-        }
-
-        match run_spec(&self.runner, PathBuf::from("ruff"), args, &stack.root) {
-            Ok(out) if out.status == 0 => Vec::new(),
-            Ok(out) if check_only => parse_ruff_fmt_check(
-                &out.stdout,
-                &out.stderr,
-                out.status,
-                &stack.root,
-                &stack.scope,
-            ),
-            Ok(out) => vec![tool_crash_diagnostic(
-                "ruff format",
-                &stack.scope,
-                out.status,
-                &out.stdout,
-                &out.stderr,
-                "ruff format exited non-zero",
-            )],
-            Err(err) => vec![tool_crash_diagnostic(
-                "ruff format",
-                &stack.scope,
-                -1,
-                "",
-                &err.to_string(),
-                "failed to launch ruff format",
-            )],
-        }
+    pub fn tools(&self) -> &P {
+        &self.tools
     }
 }
 
-impl<R: CommandRunner> LanguageAdapter for PythonAdapter<R> {
-    fn language(&self) -> &'static str {
+impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for PythonAdapter<R, P> {
+    fn language(&self) -> &str {
         "python"
     }
 
-    fn check(
+    fn lint(
         &self,
         stack: &DetectedStack,
         config: &RemandConfig,
-        changed_files: Option<&[PathBuf]>,
+        opts: &AdapterRunOptions<'_>,
     ) -> AdapterCheckOutput {
-        let targets = match changed_scope_for_stack(stack, changed_files, PY_EXTENSIONS) {
+        let targets = match changed_scope_for_stack(stack, opts.changed_files, PY_EXTENSIONS) {
             ChangedScope::Skip => return AdapterCheckOutput::default(),
             ChangedScope::Full => Vec::new(),
-            ChangedScope::Files(list) => list,
+            ChangedScope::Files(list) => {
+                let ignore_set = build_ignore_set(&config.ignore.paths);
+                let filtered = filter_non_ignored_targets(list, stack, opts.repo_root, &ignore_set);
+                if filtered.is_empty() {
+                    return AdapterCheckOutput::default();
+                }
+                filtered
+            }
         };
 
-        if !self.runner.exists(Path::new("ruff"), &stack.root) {
-            return AdapterCheckOutput {
-                diagnostics: missing_tool_diagnostic("python", "ruff", &stack.scope, config)
-                    .into_iter()
-                    .collect(),
-                ..AdapterCheckOutput::default()
-            };
-        }
+        let ruff_tool = match self.tools.resolve(&ToolId::Ruff, config, opts.offline) {
+            Ok(tool) => tool,
+            Err(err) => {
+                return AdapterCheckOutput {
+                    diagnostics: tool_error_diagnostics("python", &stack.scope, config, &err),
+                    ..AdapterCheckOutput::default()
+                };
+            }
+        };
+        let ruff_cfg = match write_python_ephemeral_config(opts.repo_root, &stack.scope, config) {
+            Ok(path) => path,
+            Err(err) => {
+                return AdapterCheckOutput {
+                    diagnostics: vec![tool_crash_diagnostic(
+                        "ruff",
+                        &stack.scope,
+                        -1,
+                        "",
+                        &err.to_string(),
+                        "failed to write ephemeral ruff config",
+                    )],
+                    ..AdapterCheckOutput::default()
+                };
+            }
+        };
 
-        let mut args = vec![
-            "check".to_owned(),
-            "--output-format".to_owned(),
-            "json".to_owned(),
-        ];
-        if !has_ruff_config(&stack.root) {
-            args.push("--select".to_owned());
-            args.push(STRICT_RUFF_SELECT.to_owned());
-        }
-        if targets.is_empty() {
-            args.push(".".to_owned());
+        let chunks = if targets.is_empty() {
+            vec![vec![".".to_owned()]]
         } else {
-            args.extend(targets.iter().cloned());
-        }
+            chunk_paths_for_argv(&targets, MAX_ARGV_BYTES)
+        };
+        let config_arg = ruff_cfg.to_string_lossy().into_owned();
+        let mut diagnostics = Vec::new();
+        for chunk in chunks {
+            let mut args = vec![
+                "check".to_owned(),
+                "--config".to_owned(),
+                config_arg.clone(),
+                "--isolated".to_owned(),
+                "--output-format".to_owned(),
+                "json".to_owned(),
+            ];
+            if opts.fix {
+                args.push("--fix".to_owned());
+            }
+            args.extend(chunk);
 
-        let mut diagnostics = match run_spec(&self.runner, PathBuf::from("ruff"), args, &stack.root)
-        {
-            Ok(out) => {
-                if out.stdout.trim().is_empty() && out.status == 0 {
-                    Vec::new()
-                } else {
+            match run_spec(&self.runner, ruff_tool.bin_path.clone(), args, &stack.root) {
+                Ok(out) => {
+                    if out.stdout.trim().is_empty() && out.status == 0 {
+                        continue;
+                    }
                     match parse_ruff_json(&out.stdout, &stack.root, &stack.scope) {
-                        Ok(list) if !list.is_empty() || out.status == 0 => list,
-                        Ok(_) => vec![tool_crash_diagnostic(
+                        Ok(list) if !list.is_empty() || out.status == 0 => {
+                            diagnostics.extend(list);
+                        }
+                        Ok(_) => diagnostics.push(tool_crash_diagnostic(
                             "ruff",
                             &stack.scope,
                             out.status,
                             &out.stdout,
                             &out.stderr,
                             "ruff exited non-zero without emitting diagnostics",
-                        )],
-                        Err(reason) => vec![tool_crash_diagnostic(
+                        )),
+                        Err(reason) => diagnostics.push(tool_crash_diagnostic(
                             "ruff",
                             &stack.scope,
                             out.status,
                             &out.stdout,
                             &out.stderr,
                             &reason,
-                        )],
+                        )),
                     }
                 }
+                Err(err) => diagnostics.push(tool_crash_diagnostic(
+                    "ruff",
+                    &stack.scope,
+                    -1,
+                    "",
+                    &err.to_string(),
+                    "failed to launch ruff",
+                )),
             }
-            Err(err) => vec![tool_crash_diagnostic(
-                "ruff",
-                &stack.scope,
-                -1,
-                "",
-                &err.to_string(),
-                "failed to launch ruff",
-            )],
-        };
+        }
 
-        diagnostics.extend(self.run_fmt(stack, config, true, &targets));
         AdapterCheckOutput {
             diagnostics,
             ..AdapterCheckOutput::default()
@@ -183,22 +176,90 @@ impl<R: CommandRunner> LanguageAdapter for PythonAdapter<R> {
         stack: &DetectedStack,
         config: &RemandConfig,
         check_only: bool,
+        opts: &AdapterRunOptions<'_>,
     ) -> Vec<Diagnostic> {
-        self.run_fmt(stack, config, check_only, &[])
-    }
-}
+        if !config.languages.python.fmt {
+            return Vec::new();
+        }
+        let targets = match changed_scope_for_stack(stack, opts.changed_files, PY_EXTENSIONS) {
+            ChangedScope::Skip => return Vec::new(),
+            ChangedScope::Full => Vec::new(),
+            ChangedScope::Files(list) => {
+                let ignore_set = build_ignore_set(&config.ignore.paths);
+                let filtered = filter_non_ignored_targets(list, stack, opts.repo_root, &ignore_set);
+                if filtered.is_empty() {
+                    return Vec::new();
+                }
+                filtered
+            }
+        };
 
-pub fn has_ruff_config(root: &Path) -> bool {
-    if root.join("ruff.toml").is_file() || root.join(".ruff.toml").is_file() {
-        return true;
+        let ruff_tool = match self.tools.resolve(&ToolId::Ruff, config, opts.offline) {
+            Ok(tool) => tool,
+            Err(err) => return tool_error_diagnostics("python", &stack.scope, config, &err),
+        };
+        let ruff_cfg = match write_python_ephemeral_config(opts.repo_root, &stack.scope, config) {
+            Ok(path) => path,
+            Err(err) => {
+                return vec![tool_crash_diagnostic(
+                    "ruff format",
+                    &stack.scope,
+                    -1,
+                    "",
+                    &err.to_string(),
+                    "failed to write ephemeral ruff config",
+                )];
+            }
+        };
+
+        let chunks = if targets.is_empty() {
+            vec![vec![".".to_owned()]]
+        } else {
+            chunk_paths_for_argv(&targets, MAX_ARGV_BYTES)
+        };
+        let config_arg = ruff_cfg.to_string_lossy().into_owned();
+        let mut diagnostics = Vec::new();
+        for chunk in chunks {
+            let mut args = vec![
+                "format".to_owned(),
+                "--config".to_owned(),
+                config_arg.clone(),
+                "--isolated".to_owned(),
+            ];
+            if check_only {
+                args.push("--check".to_owned());
+            }
+            args.extend(chunk);
+
+            match run_spec(&self.runner, ruff_tool.bin_path.clone(), args, &stack.root) {
+                Ok(out) if out.status == 0 => {}
+                Ok(out) if check_only => diagnostics.extend(parse_ruff_fmt_check(
+                    &out.stdout,
+                    &out.stderr,
+                    out.status,
+                    &stack.root,
+                    &stack.scope,
+                )),
+                Ok(out) => diagnostics.push(tool_crash_diagnostic(
+                    "ruff format",
+                    &stack.scope,
+                    out.status,
+                    &out.stdout,
+                    &out.stderr,
+                    "ruff format exited non-zero",
+                )),
+                Err(err) => diagnostics.push(tool_crash_diagnostic(
+                    "ruff format",
+                    &stack.scope,
+                    -1,
+                    "",
+                    &err.to_string(),
+                    "failed to launch ruff format",
+                )),
+            }
+        }
+        diagnostics
     }
-    let Ok(pyproject) = std::fs::read_to_string(root.join("pyproject.toml")) else {
-        return false;
-    };
-    pyproject.lines().any(|line| {
-        let trimmed = line.trim();
-        trimmed == "[tool.ruff]" || trimmed.starts_with("[tool.ruff.")
-    })
 }
 
 #[derive(Deserialize)]

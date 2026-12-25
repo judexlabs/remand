@@ -8,7 +8,6 @@ use crate::process::{
     AdapterDiagnosticInput, adapter_diagnostic, format_diagnostic, normalize_diag_path,
     tool_crash_diagnostic,
 };
-use crate::ts::TS_EXTENSIONS;
 
 pub(crate) fn parse_fmt_check_output(
     tool: &str,
@@ -17,13 +16,13 @@ pub(crate) fn parse_fmt_check_output(
     status: i32,
     stack_root: &Path,
     scope: &str,
+    extensions: &[&str],
 ) -> Vec<Diagnostic> {
-    let fix_cmd = if tool == "vp" { "vp fmt" } else { "oxfmt" };
     let mut diags = Vec::new();
     for line in stdout.lines().chain(stderr.lines()) {
         let trimmed = line.trim();
         let path_like = trimmed.strip_prefix("Would reformat: ").or_else(|| {
-            if TS_EXTENSIONS.iter().any(|ext| trimmed.ends_with(ext)) && !trimmed.contains(' ') {
+            if extensions.iter().any(|ext| trimmed.ends_with(ext)) && !trimmed.contains(' ') {
                 Some(trimmed)
             } else {
                 None
@@ -31,7 +30,7 @@ pub(crate) fn parse_fmt_check_output(
         });
         if let Some(file) = path_like {
             let norm = normalize_diag_path(file, stack_root, scope);
-            diags.push(format_diagnostic(tool, &norm, 1, fix_cmd));
+            diags.push(format_diagnostic(tool, &norm, 1, "oxfmt"));
         }
     }
     if diags.is_empty() {
@@ -113,61 +112,6 @@ pub fn parse_oxlint_json(
             default_fix: fix,
             fallback_engine: "oxlint",
         }));
-    }
-    Ok(diags)
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct EslintFileResult {
-    file_path: String,
-    #[serde(default)]
-    messages: Vec<EslintMessage>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct EslintMessage {
-    rule_id: Option<String>,
-    severity: u8,
-    message: String,
-    line: Option<usize>,
-    column: Option<usize>,
-    end_line: Option<usize>,
-    end_column: Option<usize>,
-}
-
-pub fn parse_eslint_json(
-    stdout: &str,
-    stack_root: &Path,
-    scope: &str,
-) -> Result<Vec<Diagnostic>, String> {
-    let trimmed = stdout.trim();
-    if trimmed.is_empty() {
-        return Err("empty JSON output from eslint".to_owned());
-    }
-    let files: Vec<EslintFileResult> =
-        serde_json::from_str(trimmed).map_err(|err| format!("invalid eslint JSON: {err}"))?;
-    let mut diags = Vec::new();
-    for file_entry in files {
-        let file = normalize_diag_path(&file_entry.file_path, stack_root, scope);
-        for msg in file_entry.messages {
-            if msg.severity == 0 {
-                continue;
-            }
-            let code = msg.rule_id.as_deref().unwrap_or("eslint/parse-error");
-            diags.push(map_js_lint_diagnostic(JsLintDiagnosticInput {
-                code,
-                file: file.clone(),
-                line: msg.line.unwrap_or(1).max(1),
-                col: msg.column.unwrap_or(1).max(1),
-                end_line: msg.end_line,
-                end_col: msg.end_column,
-                message: msg.message,
-                default_fix: "Fix the reported ESLint diagnostic.",
-                fallback_engine: "eslint",
-            }));
-        }
     }
     Ok(diags)
 }

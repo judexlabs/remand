@@ -1,64 +1,76 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
-use serde::Deserialize;
 
 use crate::process::{
-    AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
-    changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
-    run_spec, tool_crash_diagnostic,
+    ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
+    chunk_paths_for_argv, missing_tool_diagnostic, run_spec, tool_crash_diagnostic,
 };
-use crate::{AdapterCheckOutput, DetectedStack, LanguageAdapter};
+use crate::rust_parse::parse_cargo_fmt_check;
+pub use crate::rust_parse::parse_clippy_json;
+use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner};
+use crate::{
+    AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
+    build_ignore_set, filter_non_ignored_targets, tool_error_diagnostics, walk_stack_files,
+};
 
 const RUST_TRIGGER_SUFFIXES: &[&str] = &[".rs", "Cargo.toml", "Cargo.lock"];
 
-pub struct RustAdapter<R: CommandRunner = SystemCommandRunner> {
+pub struct RustAdapter<
+    R: CommandRunner = SystemCommandRunner,
+    P: ToolProvisioner = SystemToolProvisioner,
+> {
     runner: R,
+    tools: P,
 }
 
-impl Default for RustAdapter<SystemCommandRunner> {
+impl Default for RustAdapter<SystemCommandRunner, SystemToolProvisioner> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RustAdapter<SystemCommandRunner> {
+impl RustAdapter<SystemCommandRunner, SystemToolProvisioner> {
     pub fn new() -> Self {
         Self {
             runner: SystemCommandRunner,
+            tools: SystemToolProvisioner::new(),
         }
     }
 }
 
-impl<R: CommandRunner> RustAdapter<R> {
-    pub fn with_runner(runner: R) -> Self {
-        Self { runner }
+impl<R: CommandRunner, P: ToolProvisioner> RustAdapter<R, P> {
+    pub fn with_runner_and_tools(runner: R, tools: P) -> Self {
+        Self { runner, tools }
     }
 
     pub fn runner(&self) -> &R {
         &self.runner
     }
 
-    fn run_fmt(
+    pub fn tools(&self) -> &P {
+        &self.tools
+    }
+
+    fn run_cargo_fmt(
         &self,
         stack: &DetectedStack,
         config: &RemandConfig,
         check_only: bool,
+        offline: bool,
     ) -> Vec<Diagnostic> {
-        if !self.runner.exists(Path::new("cargo"), &stack.root) {
-            return missing_tool_diagnostic("rust", "cargo", &stack.scope, config)
-                .into_iter()
-                .collect();
-        }
+        let cargo_tool = match self.tools.resolve(&ToolId::Cargo, config, offline) {
+            Ok(tool) => tool,
+            Err(err) => return tool_error_diagnostics("rust", &stack.scope, config, &err),
+        };
         let mut args = vec!["fmt".to_owned(), "--all".to_owned()];
         if check_only {
             args.push("--".to_owned());
             args.push("--check".to_owned());
         }
-        match run_spec(&self.runner, PathBuf::from("cargo"), args, &stack.root) {
+        match run_spec(&self.runner, cargo_tool.bin_path, args, &stack.root) {
             Ok(out) if out.status == 0 => Vec::new(),
             Ok(out) if check_only => parse_cargo_fmt_check(
                 &out.stdout,
@@ -66,6 +78,7 @@ impl<R: CommandRunner> RustAdapter<R> {
                 out.status,
                 &stack.root,
                 &stack.scope,
+                "cargo fmt --all",
             ),
             Ok(out) => vec![tool_crash_diagnostic(
                 "cargo fmt",
@@ -85,34 +98,95 @@ impl<R: CommandRunner> RustAdapter<R> {
             )],
         }
     }
-}
 
-impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
-    fn language(&self) -> &'static str {
-        "rust"
-    }
-
-    fn check(
+    fn run_rustfmt_on_files(
         &self,
         stack: &DetectedStack,
         config: &RemandConfig,
-        changed_files: Option<&[PathBuf]>,
+        check_only: bool,
+        files: &[String],
+    ) -> Vec<Diagnostic> {
+        if !self.runner.exists(Path::new("rustfmt"), &stack.root) {
+            return missing_tool_diagnostic("rust", "rustfmt", &stack.scope, config)
+                .into_iter()
+                .collect();
+        }
+        let mut by_edition: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for rel in files {
+            let edition = resolve_rust_edition(&stack.root.join(rel), &stack.root);
+            by_edition.entry(edition).or_default().push(rel.clone());
+        }
+
+        let mut diagnostics = Vec::new();
+        for (edition, edition_files) in by_edition {
+            for chunk in chunk_paths_for_argv(&edition_files, MAX_ARGV_BYTES) {
+                let mut args = vec!["--edition".to_owned(), edition.clone()];
+                if check_only {
+                    args.push("--check".to_owned());
+                }
+                args.extend(chunk);
+
+                match run_spec(&self.runner, PathBuf::from("rustfmt"), args, &stack.root) {
+                    Ok(out) if out.status == 0 => {}
+                    Ok(out) if check_only => diagnostics.extend(parse_cargo_fmt_check(
+                        &out.stdout,
+                        &out.stderr,
+                        out.status,
+                        &stack.root,
+                        &stack.scope,
+                        "rustfmt",
+                    )),
+                    Ok(out) => diagnostics.push(tool_crash_diagnostic(
+                        "rustfmt",
+                        &stack.scope,
+                        out.status,
+                        &out.stdout,
+                        &out.stderr,
+                        "rustfmt exited non-zero",
+                    )),
+                    Err(err) => diagnostics.push(tool_crash_diagnostic(
+                        "rustfmt",
+                        &stack.scope,
+                        -1,
+                        "",
+                        &err.to_string(),
+                        "failed to launch rustfmt",
+                    )),
+                }
+            }
+        }
+        diagnostics
+    }
+}
+
+impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for RustAdapter<R, P> {
+    fn language(&self) -> &str {
+        "rust"
+    }
+
+    fn lint(
+        &self,
+        stack: &DetectedStack,
+        config: &RemandConfig,
+        opts: &AdapterRunOptions<'_>,
     ) -> AdapterCheckOutput {
         if matches!(
-            changed_scope_for_stack(stack, changed_files, RUST_TRIGGER_SUFFIXES),
+            changed_scope_for_stack(stack, opts.changed_files, RUST_TRIGGER_SUFFIXES),
             ChangedScope::Skip
         ) {
             return AdapterCheckOutput::default();
         }
-        if !self.runner.exists(Path::new("cargo"), &stack.root) {
-            return AdapterCheckOutput {
-                diagnostics: missing_tool_diagnostic("rust", "cargo", &stack.scope, config)
-                    .into_iter()
-                    .collect(),
-                ..AdapterCheckOutput::default()
-            };
-        }
+        let cargo_tool = match self.tools.resolve(&ToolId::Cargo, config, opts.offline) {
+            Ok(tool) => tool,
+            Err(err) => {
+                return AdapterCheckOutput {
+                    diagnostics: tool_error_diagnostics("rust", &stack.scope, config, &err),
+                    ..AdapterCheckOutput::default()
+                };
+            }
+        };
 
+        // WHY: Never pass `--fix` to `cargo clippy`; it can leave partial edits and rebuild churn.
         let mut args = vec!["clippy".to_owned()];
         if is_cargo_workspace(&stack.root) {
             args.push("--workspace".to_owned());
@@ -122,51 +196,49 @@ impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
             "--message-format=json".to_owned(),
         ]);
 
-        let mut diagnostics =
-            match run_spec(&self.runner, PathBuf::from("cargo"), args, &stack.root) {
-                Ok(out) => {
-                    if out.stdout.trim().is_empty() && out.status != 0 {
-                        vec![tool_crash_diagnostic(
+        let diagnostics = match run_spec(&self.runner, cargo_tool.bin_path, args, &stack.root) {
+            Ok(out) => {
+                if out.stdout.trim().is_empty() && out.status != 0 {
+                    vec![tool_crash_diagnostic(
+                        "cargo clippy",
+                        &stack.scope,
+                        out.status,
+                        &out.stdout,
+                        &out.stderr,
+                        "clippy exited non-zero with empty stdout",
+                    )]
+                } else {
+                    match parse_clippy_json(&out.stdout, &stack.root, &stack.scope) {
+                        Ok(list) if !list.is_empty() || out.status == 0 => list,
+                        Ok(_) => vec![tool_crash_diagnostic(
                             "cargo clippy",
                             &stack.scope,
                             out.status,
                             &out.stdout,
                             &out.stderr,
-                            "clippy exited non-zero with empty stdout",
-                        )]
-                    } else {
-                        match parse_clippy_json(&out.stdout, &stack.root, &stack.scope) {
-                            Ok(list) if !list.is_empty() || out.status == 0 => list,
-                            Ok(_) => vec![tool_crash_diagnostic(
-                                "cargo clippy",
-                                &stack.scope,
-                                out.status,
-                                &out.stdout,
-                                &out.stderr,
-                                "clippy exited non-zero without emitting diagnostics",
-                            )],
-                            Err(reason) => vec![tool_crash_diagnostic(
-                                "cargo clippy",
-                                &stack.scope,
-                                out.status,
-                                &out.stdout,
-                                &out.stderr,
-                                &reason,
-                            )],
-                        }
+                            "clippy exited non-zero without emitting diagnostics",
+                        )],
+                        Err(reason) => vec![tool_crash_diagnostic(
+                            "cargo clippy",
+                            &stack.scope,
+                            out.status,
+                            &out.stdout,
+                            &out.stderr,
+                            &reason,
+                        )],
                     }
                 }
-                Err(err) => vec![tool_crash_diagnostic(
-                    "cargo clippy",
-                    &stack.scope,
-                    -1,
-                    "",
-                    &err.to_string(),
-                    "failed to launch cargo clippy",
-                )],
-            };
+            }
+            Err(err) => vec![tool_crash_diagnostic(
+                "cargo clippy",
+                &stack.scope,
+                -1,
+                "",
+                &err.to_string(),
+                "failed to launch cargo clippy",
+            )],
+        };
 
-        diagnostics.extend(self.run_fmt(stack, config, true));
         AdapterCheckOutput {
             diagnostics,
             ..AdapterCheckOutput::default()
@@ -178,8 +250,37 @@ impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
         stack: &DetectedStack,
         config: &RemandConfig,
         check_only: bool,
+        opts: &AdapterRunOptions<'_>,
     ) -> Vec<Diagnostic> {
-        self.run_fmt(stack, config, check_only)
+        if !config.languages.rust.fmt {
+            return Vec::new();
+        }
+        match changed_scope_for_stack(stack, opts.changed_files, RUST_TRIGGER_SUFFIXES) {
+            ChangedScope::Skip => Vec::new(),
+            ChangedScope::Files(list) => {
+                let ignore_set = build_ignore_set(&config.ignore.paths);
+                let rs_files: Vec<String> =
+                    filter_non_ignored_targets(list, stack, opts.repo_root, &ignore_set)
+                        .into_iter()
+                        .filter(|p| p.ends_with(".rs"))
+                        .collect();
+                if rs_files.is_empty() {
+                    return Vec::new();
+                }
+                self.run_rustfmt_on_files(stack, config, check_only, &rs_files)
+            }
+            ChangedScope::Full => {
+                let walked = walk_stack_files(stack, opts.repo_root, config, &[".rs"], true, false);
+                if walked.saw_ignored {
+                    if walked.files.is_empty() {
+                        return Vec::new();
+                    }
+                    self.run_rustfmt_on_files(stack, config, check_only, &walked.files)
+                } else {
+                    self.run_cargo_fmt(stack, config, check_only, opts.offline)
+                }
+            }
+        }
     }
 }
 
@@ -192,219 +293,76 @@ fn is_cargo_workspace(root: &Path) -> bool {
     })
 }
 
-#[derive(Deserialize)]
-struct CargoMessage {
-    reason: String,
-    message: Option<CompilerMessage>,
-}
-
-#[derive(Deserialize)]
-struct CompilerMessage {
-    message: String,
-    code: Option<CompilerCode>,
-    level: String,
-    #[serde(default)]
-    spans: Vec<CompilerSpan>,
-    #[serde(default)]
-    children: Vec<CompilerChild>,
-}
-
-#[derive(Deserialize)]
-struct CompilerCode {
-    code: String,
-}
-
-#[derive(Deserialize)]
-struct CompilerSpan {
-    file_name: String,
-    is_primary: bool,
-    line_start: usize,
-    column_start: usize,
-    line_end: Option<usize>,
-    column_end: Option<usize>,
-    suggested_replacement: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct CompilerChild {
-    level: String,
-    message: String,
-}
-
-pub fn parse_clippy_json(
-    stdout: &str,
-    stack_root: &Path,
-    scope: &str,
-) -> Result<Vec<Diagnostic>, String> {
-    let mut diags = Vec::new();
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let record: CargoMessage = serde_json::from_str(trimmed)
-            .map_err(|err| format!("invalid cargo clippy JSON line: {err}"))?;
-        if record.reason != "compiler-message" {
-            continue;
-        }
-        let Some(msg) = record.message else {
-            continue;
-        };
-        if !matches!(msg.level.as_str(), "error" | "warning") {
-            continue;
-        }
-        if msg.code.is_none()
-            && msg.spans.is_empty()
-            && (msg.message.starts_with("aborting due to ") || msg.message.contains("emitted"))
+fn resolve_rust_edition(file_abs: &Path, stack_root: &Path) -> String {
+    let mut needs_workspace = false;
+    let mut current = file_abs.parent();
+    while let Some(dir) = current {
+        let manifest = dir.join("Cargo.toml");
+        if manifest.is_file()
+            && let Ok(content) = std::fs::read_to_string(&manifest)
         {
-            continue;
+            if !needs_workspace && let Some(ed) = read_manifest_edition(&content, "package") {
+                if ed == "workspace" {
+                    needs_workspace = true;
+                } else {
+                    return ed;
+                }
+            }
+            if needs_workspace
+                && let Some(ed) = read_manifest_edition(&content, "workspace.package")
+            {
+                return ed;
+            }
         }
-
-        let primary = msg
-            .spans
-            .iter()
-            .find(|s| s.is_primary)
-            .or_else(|| msg.spans.first());
-        let (file, line_no, col_no, end_line, end_col) = match primary {
-            Some(span) => (
-                normalize_diag_path(&span.file_name, stack_root, scope),
-                span.line_start.max(1),
-                span.column_start.max(1),
-                span.line_end,
-                span.column_end,
-            ),
-            None => (scope.to_owned(), 1, 1, None, None),
-        };
-        let rule_id = msg
-            .code
-            .as_ref()
-            .map_or("rustc", |c| c.code.as_str())
-            .to_owned();
-        let fix = primary
-            .and_then(|s| s.suggested_replacement.as_ref())
-            .filter(|s| !s.trim().is_empty())
-            .map(|r| format!("Suggested replacement: `{}`", r.trim()))
-            .or_else(|| {
-                msg.children
-                    .iter()
-                    .find(|child| child.level == "help")
-                    .map(|child| child.message.clone())
-            })
-            .unwrap_or_else(|| "Fix the reported Rust compiler or clippy diagnostic.".to_owned());
-
-        let mut diag = adapter_diagnostic(AdapterDiagnosticInput {
-            rule_id,
-            domain: Domain::Correctness,
-            file,
-            line: line_no,
-            col: col_no,
-            summary: msg.message,
-            why: "Rust compiler and clippy diagnostics enforce correctness and safety guarantees."
-                .to_owned(),
-            fix,
-            do_not: "Add `#[allow(...)]` attributes to silence the diagnostic.".to_owned(),
-            engine: "cargo clippy".to_owned(),
-        });
-        diag.end_line = end_line;
-        diag.end_col = end_col;
-        diags.push(diag);
+        if dir == stack_root {
+            break;
+        }
+        current = dir.parent();
     }
-    Ok(diags)
+    if let Ok(root_content) = std::fs::read_to_string(stack_root.join("Cargo.toml"))
+        && let Some(ed) = read_manifest_edition(&root_content, "workspace.package")
+            .or_else(|| read_manifest_edition(&root_content, "package"))
+        && ed != "workspace"
+    {
+        return ed;
+    }
+    "2021".to_owned()
 }
 
-fn parse_cargo_fmt_check(
-    stdout: &str,
-    stderr: &str,
-    status: i32,
-    stack_root: &Path,
-    scope: &str,
-) -> Vec<Diagnostic> {
-    let mut seen = BTreeSet::new();
-    let mut diags = Vec::new();
-    for line in stdout.lines().chain(stderr.lines()) {
-        if let Some(rest) = line.trim().strip_prefix("Diff in ")
-            && let Some((file_part, rest_line)) = rest.split_once(':')
+fn read_manifest_edition(content: &str, target_section: &str) -> Option<String> {
+    let mut section = String::new();
+    for raw_line in content.lines() {
+        let without_comment = raw_line.split('#').next().unwrap_or("").trim();
+        if without_comment.is_empty() {
+            continue;
+        }
+        if let Some(header) = without_comment
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
         {
-            let line_no = rest_line
-                .trim_end_matches(':')
-                .parse::<usize>()
-                .unwrap_or(1)
-                .max(1);
-            let norm = normalize_diag_path(file_part.trim(), stack_root, scope);
-            if seen.insert(norm.clone()) {
-                diags.push(format_diagnostic(
-                    "rustfmt",
-                    &norm,
-                    line_no,
-                    "cargo fmt --all",
-                ));
+            section = header.trim().to_owned();
+            continue;
+        }
+        if section != target_section {
+            continue;
+        }
+        let Some((key, val)) = without_comment.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        if key == "edition.workspace" && val == "true" {
+            return Some("workspace".to_owned());
+        }
+        if key == "edition" {
+            if val.contains("workspace") && val.contains("true") {
+                return Some("workspace".to_owned());
+            }
+            let unquoted = val.trim_matches('"').trim_matches('\'');
+            if !unquoted.is_empty() {
+                return Some(unquoted.to_owned());
             }
         }
     }
-    if diags.is_empty() {
-        diags.push(tool_crash_diagnostic(
-            "cargo fmt",
-            scope,
-            status,
-            stdout,
-            stderr,
-            "cargo fmt --all -- --check failed",
-        ));
-    }
-    diags
-}
-
-pub fn parse_cargo_test_summary(output: &str) -> Result<(usize, usize, usize), String> {
-    let mut found = false;
-    let mut passed = 0usize;
-    let mut failed = 0usize;
-    let mut skipped = 0usize;
-
-    for line in output.lines() {
-        let Some(idx) = line.find("test result:") else {
-            continue;
-        };
-        found = true;
-        let tail = &line[idx..];
-        passed = passed.saturating_add(extract_preceding_count(tail, "passed"));
-        failed = failed.saturating_add(extract_preceding_count(tail, "failed"));
-        skipped = skipped.saturating_add(extract_preceding_count(tail, "ignored"));
-    }
-
-    if found {
-        Ok((passed, failed, skipped))
-    } else {
-        Err("no `test result:` summary found in cargo test output".to_owned())
-    }
-}
-
-pub fn parse_nextest_summary(output: &str) -> Result<(usize, usize, usize), String> {
-    for line in output.lines().rev() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with("Summary ") {
-            continue;
-        }
-        let passed = extract_preceding_count(trimmed, "passed");
-        let failed = extract_preceding_count(trimmed, "failed");
-        let skipped = extract_preceding_count(trimmed, "skipped");
-        if passed > 0 || failed > 0 || skipped > 0 || trimmed.contains("0 tests run") {
-            return Ok((passed, failed, skipped));
-        }
-    }
-    Err("no nextest Summary line found".to_owned())
-}
-
-fn extract_preceding_count(text: &str, keyword: &str) -> usize {
-    let tokens: Vec<&str> = text
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|t| !t.is_empty())
-        .collect();
-    for pair in tokens.windows(2) {
-        if pair[1] == keyword
-            && let Ok(count) = pair[0].parse::<usize>()
-        {
-            return count;
-        }
-    }
-    0
+    None
 }
