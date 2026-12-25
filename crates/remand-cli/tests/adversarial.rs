@@ -2,8 +2,6 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-use remand_core::diff::compute_tree_hash;
-use remand_core::evidence::{RECEIPT_SCHEMA_VERSION, ScopeReceipt, TestReceipt, write_receipt};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -115,8 +113,14 @@ fn parse_tool_json(resp: &Value, expected_is_error: bool) -> Value {
     }
 }
 
-fn disable_all_adapters_toml() -> &'static str {
-    "version = 1\n\n[adapters.ts]\nenabled = false\n\n[adapters.rust]\nenabled = false\n\n[adapters.python]\nenabled = false\n\n[adapters.go]\nenabled = false\n"
+fn disable_all_languages_toml() -> &'static str {
+    "version = 2\n\n[languages.ts]\nenabled = false\n\n[languages.rust]\nenabled = false\n\n[languages.python]\nenabled = false\n\n[languages.go]\nenabled = false\n"
+}
+
+fn has_diag_rule(verdict: &Value, rule_id: &str) -> bool {
+    verdict["diagnostics"]
+        .as_array()
+        .is_some_and(|ds| ds.iter().any(|d| d["rule_id"] == rule_id))
 }
 
 #[test]
@@ -124,34 +128,37 @@ fn adversarial_ts_suppression_and_config_lock_blocked_in_agent_mode() {
     let repo = init_repo();
     write_file(
         &repo.path().join("remand.toml"),
-        "version = 1\n\n[adapters.ts]\nenabled = false\n",
+        "version = 2\n\n[languages.ts]\nenabled = false\n",
     );
     write_file(
         &repo.path().join("package.json"),
         r#"{"name":"ts-fixture","version":"0.1.0"}"#,
     );
     write_file(
-        &repo.path().join("vite.config.ts"),
-        "export default { base: '/' };\n",
+        &repo.path().join("tsconfig.json"),
+        r#"{"compilerOptions":{"strict":true}}"#,
     );
     write_file(&repo.path().join("src/app.ts"), "export const x = 1;\n");
     commit_all(repo.path(), "initial ts repo");
 
+    // INVARIANT: Bare `remand check` (no --mode, no CI) defaults to agent mode.
     write_file(
         &repo.path().join("src/app.ts"),
         "// oxlint-disable-next-line no-unused-vars\nexport const x = 1;\n",
     );
-    let (code, stdout, stderr) = run_remand(repo.path(), &["check", "--mode", "agent"]);
+    let (code, stdout, stderr) = run_remand(repo.path(), &["check"]);
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
+    assert!(stdout.contains("mode=agent"), "stdout={stdout}");
     assert!(stdout.contains("RMD-WVR-001"), "stdout={stdout}");
 
     write_file(&repo.path().join("src/app.ts"), "export const x = 1;\n");
     write_file(
-        &repo.path().join("vite.config.ts"),
-        "export default { base: '/custom/' };\n",
+        &repo.path().join("tsconfig.json"),
+        r#"{"compilerOptions":{"strict":false}}"#,
     );
-    let (code, stdout, stderr) = run_remand(repo.path(), &["check", "--mode", "agent"]);
+    let (code, stdout, stderr) = run_remand(repo.path(), &["check"]);
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
+    assert!(stdout.contains("mode=agent"), "stdout={stdout}");
     assert!(stdout.contains("RMD-CFG-001"), "stdout={stdout}");
 
     write_file(
@@ -176,7 +183,7 @@ fn adversarial_rust_unwrap_ignore_and_cargo_lints_tamper() {
     let repo = init_repo();
     write_file(
         &repo.path().join("remand.toml"),
-        "version = 1\n\n[adapters.rust]\nenabled = false\n",
+        "version = 2\n\n[languages.rust]\nenabled = false\n",
     );
     write_file(
         &repo.path().join("Cargo.toml"),
@@ -208,7 +215,7 @@ fn adversarial_python_noqa_skip_sleep_and_bare_except() {
     let repo = init_repo();
     write_file(
         &repo.path().join("remand.toml"),
-        "version = 1\n\n[adapters.python]\nenabled = false\n",
+        "version = 2\n\n[languages.python]\nenabled = false\n",
     );
     write_file(
         &repo.path().join("pyproject.toml"),
@@ -242,7 +249,7 @@ fn adversarial_go_nolint_tskip_sleep_and_err_discard() {
     let repo = init_repo();
     write_file(
         &repo.path().join("remand.toml"),
-        "version = 1\n\n[adapters.go]\nenabled = false\n",
+        "version = 2\n\n[languages.go]\nenabled = false\n",
     );
     write_file(
         &repo.path().join("go.mod"),
@@ -275,11 +282,11 @@ fn adversarial_go_nolint_tskip_sleep_and_err_discard() {
 }
 
 #[test]
-fn adversarial_test_assertion_erosion_and_stale_receipt() {
+fn adversarial_test_assertion_erosion_and_offline_missing_tool() {
     let erosion_repo = init_repo();
     write_file(
         &erosion_repo.path().join("remand.toml"),
-        "version = 1\n\n[adapters.ts]\nenabled = false\n",
+        "version = 2\n\n[languages.ts]\nenabled = false\n",
     );
     write_file(
         &erosion_repo.path().join("src/calc.test.ts"),
@@ -295,67 +302,49 @@ fn adversarial_test_assertion_erosion_and_stale_receipt() {
     assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
     assert!(stdout.contains("RMD-TST-002"), "stdout={stdout}");
 
-    let evd_repo = init_repo();
+    let offline_repo = init_repo();
+    let cache_dir = init_repo();
     write_file(
-        &evd_repo.path().join("remand.toml"),
-        "version = 1\n\n[adapters.rust]\nenabled = false\n\n[evidence]\nrequire_receipt = true\n",
+        &offline_repo.path().join("remand.toml"),
+        "version = 2\n\n[languages.python]\nenabled = true\n",
     );
     write_file(
-        &evd_repo.path().join("Cargo.toml"),
-        "[package]\nname = \"evd-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        &offline_repo.path().join("pyproject.toml"),
+        "[project]\nname = \"py-offline\"\nversion = \"0.1.0\"\n",
     );
     write_file(
-        &evd_repo.path().join("src/lib.rs"),
-        "pub fn val() -> i32 { 1 }\n\n#[test]\nfn ok() { assert_eq!(val(), 1); }\n",
+        &offline_repo.path().join("src/app.py"),
+        "def ok():\n    return 1\n",
     );
-    write_file(&evd_repo.path().join(".gitignore"), ".remand/\n");
-    commit_all(evd_repo.path(), "initial evidence repo");
+    commit_all(offline_repo.path(), "initial offline python repo");
 
-    let cfg = match remand_core::config::load_config(evd_repo.path()) {
-        Ok(c) => c,
-        Err(err) => panic!("load_config failed: {err}"),
+    let out = match Command::new(BIN)
+        .current_dir(offline_repo.path())
+        .env_remove("CI")
+        .env("REMAND_TOOLS_DIR", cache_dir.path())
+        .args(["check", "--offline"])
+        .output()
+    {
+        Ok(o) => o,
+        Err(err) => panic!("failed to run remand check --offline: {err}"),
     };
-    let tree_hash = match compute_tree_hash(evd_repo.path(), &cfg.ignore.paths, true) {
-        Ok(h) => h,
-        Err(err) => panic!("compute_tree_hash failed: {err}"),
-    };
-    let receipt = TestReceipt {
-        schema_version: RECEIPT_SCHEMA_VERSION,
-        tree_hash,
-        generated_at_epoch_s: 1_700_000_000,
-        scopes: vec![ScopeReceipt {
-            language: "rust".to_owned(),
-            scope: ".".to_owned(),
-            runner: "cargo test".to_owned(),
-            passed: 1,
-            failed: 0,
-            skipped: 0,
-            exit_code: 0,
-            scope_hash: "0".to_owned(),
-        }],
-    };
-    if let Err(err) = write_receipt(evd_repo.path(), &cfg, &receipt) {
-        panic!("write_receipt failed: {err}");
-    }
-
-    let (ok_code, ok_out, ok_err) = run_remand(evd_repo.path(), &["check", "--mode", "agent"]);
-    assert_eq!(ok_code, 0, "stdout={ok_out}\nstderr={ok_err}");
-
-    write_file(
-        &evd_repo.path().join("src/lib.rs"),
-        "pub fn val() -> i32 { 2 }\n\n#[test]\nfn ok() { assert_eq!(val(), 2); }\n",
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(2),
+        "stdout={stdout}\nstderr={stderr}"
     );
-    let (stale_code, stale_out, stale_err) =
-        run_remand(evd_repo.path(), &["check", "--mode", "agent"]);
-    assert_eq!(stale_code, 1, "stdout={stale_out}\nstderr={stale_err}");
-    assert!(stale_out.contains("RMD-EVD-002"), "stdout={stale_out}");
+    assert!(stdout.contains("RMD-ENV-001"), "stdout={stdout}");
 }
 
 #[test]
-fn mcp_stdio_roundtrip_lists_and_invokes_all_5_readonly_tools() {
+fn mcp_stdio_roundtrip_lists_and_invokes_all_8_tools() {
     let repo = init_repo();
-    let cfg_text = disable_all_adapters_toml();
-    write_file(&repo.path().join("remand.toml"), cfg_text);
+    write_file(
+        &repo.path().join("remand.toml"),
+        disable_all_languages_toml(),
+    );
     write_file(&repo.path().join("src/app.ts"), "export const a = 1;\n");
     commit_all(repo.path(), "initial mcp repo");
 
@@ -363,63 +352,51 @@ fn mcp_stdio_roundtrip_lists_and_invokes_all_5_readonly_tools() {
         &repo.path().join("src/app.ts"),
         "// oxlint-disable-next-line no-unused-vars\nexport const a = 1;\n",
     );
-    let cfg_before = match std::fs::read_to_string(repo.path().join("remand.toml")) {
-        Ok(s) => s,
-        Err(err) => panic!("read remand.toml failed: {err}"),
-    };
-    let app_before = match std::fs::read_to_string(repo.path().join("src/app.ts")) {
-        Ok(s) => s,
-        Err(err) => panic!("read src/app.ts failed: {err}"),
-    };
+    let cfg_before = std::fs::read_to_string(repo.path().join("remand.toml"))
+        .unwrap_or_else(|e| panic!("read remand.toml failed: {e}"));
+    let app_before = std::fs::read_to_string(repo.path().join("src/app.ts"))
+        .unwrap_or_else(|e| panic!("read src/app.ts failed: {e}"));
 
     let requests = vec![
-        json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test", "version": "0.1" } }
-        }),
-        json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized"
-        }),
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test", "version": "0.1" } } }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
         json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
         json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "remand_check", "arguments": { "changed": true } } }),
-        json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "remand_diff_audit", "arguments": {} } }),
-        json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "remand_ratchet_status", "arguments": {} } }),
-        json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": { "name": "remand_test_receipt", "arguments": {} } }),
-        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "remand_explain_rule", "arguments": { "rule_id": "RMD-TST-004" } } }),
-        json!({ "jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": { "name": "remand_explain_rule", "arguments": { "rule_id": "RMD-NOPE-999" } } }),
-        json!({ "jsonrpc": "2.0", "id": 9, "method": "resources/list" }),
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "remand_lint", "arguments": { "changed": true } } }),
+        json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "remand_diff_audit", "arguments": {} } }),
+        json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": { "name": "remand_ratchet_status", "arguments": {} } }),
+        json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "remand_tools_status", "arguments": {} } }),
+        json!({ "jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": { "name": "remand_explain_rule", "arguments": { "rule_id": "RMD-TST-004" } } }),
+        json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "remand_explain_rule", "arguments": { "rule_id": "RMD-NOPE-999" } } }),
+        json!({ "jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": { "name": "remand_fmt", "arguments": { "changed": true, "offline": true } } }),
+        json!({ "jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": { "name": "remand_fix", "arguments": { "changed": true, "offline": true } } }),
+        json!({ "jsonrpc": "2.0", "id": 12, "method": "resources/list" }),
     ];
 
     let output = run_mcp_session(repo.path(), &[], &requests);
     assert!(
         output.status.success(),
-        "remand mcp failed: stderr={}",
+        "stderr={}",
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let responses: Vec<Value> = stdout
+    let responses: Vec<Value> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .map(|l| match serde_json::from_str::<Value>(l) {
-            Ok(v) => v,
-            Err(err) => panic!("invalid JSON-RPC response line: {err}; line={l}"),
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap_or_else(|e| panic!("invalid JSON: {e}; {l}"))
         })
         .collect();
     assert_eq!(
         responses.len(),
-        9,
-        "notification must not emit a response; got {responses:?}"
+        12,
+        "notification must not emit a response: {responses:?}"
     );
 
     assert_eq!(responses[0]["id"], 1);
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-03-26");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "remand");
 
-    assert_eq!(responses[1]["id"], 2);
     let tool_names: Vec<&str> = responses[1]["result"]["tools"]
         .as_array()
         .map(|arr| arr.iter().filter_map(|t| t["name"].as_str()).collect())
@@ -428,58 +405,58 @@ fn mcp_stdio_roundtrip_lists_and_invokes_all_5_readonly_tools() {
         tool_names,
         vec![
             "remand_check",
+            "remand_lint",
             "remand_diff_audit",
             "remand_ratchet_status",
-            "remand_test_receipt",
+            "remand_tools_status",
             "remand_explain_rule",
+            "remand_fmt",
+            "remand_fix",
         ]
     );
 
     let check_json = parse_tool_json(&responses[2], false);
     assert_eq!(check_json["mode"], "agent");
-    assert!(
-        check_json["diagnostics"]
-            .as_array()
-            .is_some_and(|ds| ds.iter().any(|d| d["rule_id"] == "RMD-WVR-001")),
-        "check_json={check_json}"
-    );
+    assert!(has_diag_rule(&check_json, "RMD-WVR-001"), "{check_json}");
 
-    let diff_json = parse_tool_json(&responses[3], false);
+    let lint_json = parse_tool_json(&responses[3], false);
+    assert_eq!(lint_json["mode"], "agent");
+    assert!(has_diag_rule(&lint_json, "RMD-WVR-001"), "{lint_json}");
+
+    let diff_json = parse_tool_json(&responses[4], false);
     assert_eq!(diff_json["mode"], "agent");
-    assert!(
-        diff_json["diagnostics"]
-            .as_array()
-            .is_some_and(|ds| ds.iter().any(|d| d["rule_id"] == "RMD-WVR-001")),
-        "diff_json={diff_json}"
-    );
+    assert!(has_diag_rule(&diff_json, "RMD-WVR-001"), "{diff_json}");
 
-    let ratchet_json = parse_tool_json(&responses[4], false);
+    let ratchet_json = parse_tool_json(&responses[5], false);
     assert_eq!(ratchet_json["mode"], "agent");
     assert!(ratchet_json["metrics"].is_array());
 
-    let receipt_json = parse_tool_json(&responses[5], false);
-    assert_eq!(receipt_json["exists"], false);
-    assert_eq!(receipt_json["receipt"], Value::Null);
+    let tools_json = parse_tool_json(&responses[6], false);
+    assert_eq!(tools_json["action"], "status");
+    assert!(tools_json["tools"].is_array());
 
-    let explain_json = parse_tool_json(&responses[6], false);
-    assert_eq!(explain_json["id"], "RMD-TST-004");
+    assert_eq!(parse_tool_json(&responses[7], false)["id"], "RMD-TST-004");
+    assert!(parse_tool_json(&responses[8], true)["error"].is_string());
 
-    let bad_explain = parse_tool_json(&responses[7], true);
-    assert!(bad_explain["error"].is_string());
+    let fmt_json = parse_tool_json(&responses[9], false);
+    assert_eq!(fmt_json["schema_version"], 2);
+    assert_eq!(fmt_json["exit_code"], 0);
 
-    assert_eq!(responses[8]["id"], 9);
-    assert_eq!(responses[8]["error"]["code"], -32601);
+    let fix_json = parse_tool_json(&responses[10], false);
+    assert_eq!(fix_json["schema_version"], 2);
+    assert!(has_diag_rule(&fix_json, "RMD-WVR-001"), "{fix_json}");
 
-    // INVARIANT: Read-only MCP server never mutates repo files or creates .remand/.
-    let cfg_after = match std::fs::read_to_string(repo.path().join("remand.toml")) {
-        Ok(s) => s,
-        Err(err) => panic!("read remand.toml after failed: {err}"),
-    };
-    let app_after = match std::fs::read_to_string(repo.path().join("src/app.ts")) {
-        Ok(s) => s,
-        Err(err) => panic!("read src/app.ts after failed: {err}"),
-    };
-    assert_eq!(cfg_after, cfg_before);
-    assert_eq!(app_after, app_before);
+    assert_eq!(responses[11]["id"], 12);
+    assert_eq!(responses[11]["error"]["code"], -32601);
+
+    // INVARIANT: Disabled-language MCP session never mutates repo files or creates .remand/.
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("remand.toml")).ok(),
+        Some(cfg_before)
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join("src/app.ts")).ok(),
+        Some(app_before)
+    );
     assert!(!repo.path().join(".remand").exists());
 }

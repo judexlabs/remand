@@ -6,13 +6,13 @@
 
 ## Repository Layout
 
-- `catalog/rules.json` — single source of truth for all `RMD-*` rule IDs, domains, actions, and `Why / Fix / Do NOT` metadata (mirrored byte-identically to `crates/remand-core/catalog/rules.json` for cross-platform `cargo package` builds; enforced by tests).
-- `crates/remand-core` — config parsing, rule catalog, diff/BLAKE3 tree hashing, governance locks, evidence receipts, entropy ratchets, and Compact/JSON/SARIF renderers.
+- `catalog/rules.json` — single source of truth for all 31 `RMD-*` rule IDs, domains, actions, and `Why / Fix / Do NOT` metadata (mirrored byte-identically to `crates/remand-core/catalog/rules.json` for cross-platform `cargo package` builds; enforced by tests).
+- `crates/remand-core` — v2 config parsing (`[gate]`, `[tools]`, `[languages.*]`), rule catalog, diff/BLAKE3 tree hashing, governance locks, entropy ratchets, and Compact/JSON (schema v2)/SARIF renderers.
 - `crates/remand-guards` — Tree-sitter AST guards for JS/TS, Rust, Python, and Go (suppressions, test integrity, sleeps/retries, silent errors, contract comments, entropy counts).
-- `crates/remand-adapters` — native toolchain adapters (`vp`/Oxlint/ESLint, Clippy/rustfmt, Ruff, golangci-lint/gofmt) with fail-closed missing-tool handling.
-- `crates/remand-cli` — `remand` binary (`check`, `fmt`, `test`, `init`, `ratchet`, `explain`, and read-only stdio `mcp`) plus adversarial and manifest contract tests.
+- `crates/remand-adapters` — standalone tool cache & provisioner (`tools/`), ephemeral config generators (`ephemeral.rs`), built-in adapters (`oxlint`/`oxfmt` + `@judexlabs/remand-lint`, Clippy/rustfmt, Ruff, golangci-lint/gofmt), and declarative custom `[languages.<id>]` runner with fail-closed missing-tool handling (`RMD-ENV-001`).
+- `crates/remand-cli` — `remand` binary (8 subcommands: `check`, `lint`, `fmt`, `tools`, `init`, `ratchet`, `explain`, and stdio `mcp` exposing 8 tools) plus adversarial and manifest contract tests.
 - `packages/remand-lint` (`@judexlabs/remand-lint`) — 15 Oxlint/ESLint v9+ rules and dual presets (`recommended`, `strict`, `layout`, `all`).
-- `plugins/remand` — multi-harness agent plugin manifests, skill, and concise end-user rules.
+- `plugins/remand` — multi-harness agent plugin manifests, skill, and concise end-user rules (`<= 12` lines).
   - Note: `plugins/remand/rules/AGENTS.md` is the **end-user plugin rule**, not this contributor guide.
 - `tools/release` (`@judexlabs/release-tool`) — zero-runtime-dependency `judex-release` CLI, `git-cliff` changelog integration (`cliff.toml`), tag/manifest verification, and release-note extraction.
 - `scripts/install.sh` — POSIX shell installer for `remand@*` GitHub Release archives with mandatory SHA-256 verification.
@@ -20,7 +20,7 @@
 ## Public Hygiene & Security Boundaries
 
 - **Strictly self-contained:** never add relative parent-directory `file:` dependencies, workspace overrides, imports, or references to sibling repositories or private packages.
-- **No secrets or local paths:** never commit tokens, credentials, `.env` files, `.remand/receipt.json`, or machine-specific absolute filesystem paths (validated by `crates/remand-cli/tests/plugin_manifests.rs`).
+- **No secrets or local paths:** never commit tokens, credentials, `.env` files, or machine-specific absolute filesystem paths (validated by `crates/remand-cli/tests/plugin_manifests.rs`).
 - **Keep modules concise:** keep `.rs` and `.ts` source files under 500 lines and avoid `unwrap()`/`expect()`/`todo!()`/`unimplemented!()`/`dbg!()` in Rust (workspace Clippy lints deny them).
 - **Pre-commit check:** inspect `git status` and `git diff` before committing or pushing.
 
@@ -34,13 +34,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 pnpm --filter @judexlabs/remand-lint build
 pnpm --filter @judexlabs/remand-lint test
+pnpm --filter @judexlabs/release-tool test
 pnpm lint
 pnpm format
-cargo run --bin remand -- test
-cargo run --bin remand -- check --mode agent --require-evidence
+cargo run --bin remand -- check --mode agent
 ```
 
-- Always build `@judexlabs/remand-lint` before running `pnpm lint` (`vp check --deny-warnings`) or `remand check`, because presets load the built bundle (`dist/index.js`).
+- Always build `@judexlabs/remand-lint` before running `pnpm lint` (`vp check --deny-warnings`), because presets load the built bundle (`dist/index.js`).
+- `remand.toml` (v2) defaults to `default_mode = "agent"`; pass `--mode human` when intentionally editing locked configs or snapshotting ratchets.
 - Git pre-commit hook (`.vite-hooks/pre-commit`) runs `vp staged`, executing `vp check --fix` on staged `*.{ts,tsx,js,jsx,mjs,json}` files. Enable it locally with `pnpm exec vp hooks enable`.
 - Do not add inline suppressions or `WAIVER(...)` comments in `--mode agent`.
 

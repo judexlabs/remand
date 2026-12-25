@@ -7,15 +7,19 @@ use serde_json::{Value, json};
 
 const BIN: &str = env!("CARGO_BIN_EXE_remand");
 
-const EXPECTED_SUBCOMMANDS: &[&str] =
-    &["check", "fmt", "test", "init", "ratchet", "explain", "mcp"];
+const EXPECTED_SUBCOMMANDS: &[&str] = &[
+    "check", "lint", "fmt", "tools", "init", "ratchet", "explain", "mcp",
+];
 
 const EXPECTED_MCP_TOOLS: &[&str] = &[
     "remand_check",
+    "remand_lint",
     "remand_diff_audit",
     "remand_ratchet_status",
-    "remand_test_receipt",
+    "remand_tools_status",
     "remand_explain_rule",
+    "remand_fmt",
+    "remand_fix",
 ];
 
 fn repo_root() -> PathBuf {
@@ -59,7 +63,7 @@ fn parse_help_subcommands(stdout: &str) -> Vec<String> {
 }
 
 #[test]
-fn help_lists_expected_seven_subcommands() {
+fn help_lists_expected_eight_subcommands() {
     let out = match Command::new(BIN).arg("--help").output() {
         Ok(output) => output,
         Err(err) => panic!("failed to run remand --help: {err}"),
@@ -83,7 +87,7 @@ fn help_lists_expected_seven_subcommands() {
 }
 
 #[test]
-fn mcp_tools_list_matches_expected_five_tools() {
+fn mcp_tools_list_matches_expected_eight_tools() {
     let root = repo_root();
     let mut child = match Command::new(BIN)
         .args(["mcp", "--root"])
@@ -157,7 +161,7 @@ fn mcp_tools_list_matches_expected_five_tools() {
 }
 
 #[test]
-fn catalog_rules_have_35_unique_ids_and_match_mirror() {
+fn catalog_rules_have_31_unique_ids_and_match_mirror() {
     let root = repo_root();
     let canonical_bytes = match std::fs::read(root.join("catalog/rules.json")) {
         Ok(bytes) => bytes,
@@ -176,7 +180,7 @@ fn catalog_rules_have_35_unique_ids_and_match_mirror() {
         Ok(parsed) => parsed,
         Err(err) => panic!("failed to parse catalog/rules.json: {err}"),
     };
-    assert_eq!(rules.len(), 35, "expected 35 rules in catalog/rules.json");
+    assert_eq!(rules.len(), 31, "expected 31 rules in catalog/rules.json");
 
     let mut seen_ids = HashSet::with_capacity(rules.len());
     for rule in &rules {
@@ -186,5 +190,5 @@ fn catalog_rules_have_35_unique_ids_and_match_mirror() {
         };
         assert!(seen_ids.insert(id.to_owned()), "duplicate rule id `{id}`");
     }
-    assert_eq!(seen_ids.len(), 35);
+    assert_eq!(seen_ids.len(), 31);
 }

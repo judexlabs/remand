@@ -1,9 +1,14 @@
-version = 1
+version = 2
 
 [gate]
-default_mode = "human"
+default_mode = "agent"
 max_issues = 10
 fail_on_missing_tool = true
+
+[tools]
+auto_install = true
+cache_dir = ""
+npm_client = "auto"
 
 [ignore]
 paths = ["tests/adversarial/**", "fixtures/**"]
@@ -12,23 +17,13 @@ paths = ["tests/adversarial/**", "fixtures/**"]
 base = "HEAD"
 lock_configs = [
   "remand.toml",
-  ".oxlintrc*",
-  "eslint.config.*",
-  "vite.config.*",
-  "vitest.config.*",
   "tsconfig*.json",
   "Cargo.toml",
   "pyproject.toml",
-  "ruff.toml",
-  ".golangci.yml",
+  "go.mod",
   ".github/workflows/*",
 ]
 allow_ratchet_shrink_in_agent_mode = true
-
-[evidence]
-require_receipt = false
-receipt_path = ".remand/receipt.json"
-max_skipped_tests = 0
 
 [guards]
 contract_comments = "diff"
@@ -36,16 +31,53 @@ allowed_comment_prefixes = ["WHY", "INVARIANT", "SAFETY", "WARNING", "WAIVER"]
 max_file_lines = 500
 max_files_per_dir = 20
 
-[adapters.ts]
+[languages.ts]
 enabled = true
-runner = "vp"
+preset = "all"
+type_aware = "auto"
+type_check = "auto"
+fmt = true
+fmt_web_assets = false
 
-[adapters.rust]
+[languages.ts.fmt_options]
+single_quote = true
+semi = true
+print_width = 100
+tab_width = 2
+trailing_comma = "all"
+sort_package_json = true
+
+[[languages.ts.overrides]]
+files = ["packages/remand-lint/src/index.ts"]
+rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
+
+[[languages.ts.overrides]]
+files = ["packages/remand-lint/src/lib/comments.ts"]
+rules = { "remand-lint/max-exports-per-module" = ["error", { max = 11 }] }
+
+[[languages.ts.overrides]]
+files = ["packages/remand-lint/src/lib/rule-utils.ts"]
+rules = { "remand-lint/max-exports-per-module" = ["error", { max = 24 }] }
+
+[[languages.ts.overrides]]
+files = ["tools/release/src/release-io.ts"]
+rules = { "remand-lint/max-exports-per-module" = ["error", { max = 11 }] }
+
+[[languages.ts.overrides]]
+files = ["tools/release/src/semver.ts"]
+rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
+
+[languages.rust]
 enabled = true
+fmt = true
 
-[adapters.python]
+[languages.python]
 enabled = "auto"
+fmt = true
+select = ["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
+ignore = []
 
-[adapters.go]
+[languages.go]
 enabled = "auto"
+fmt = true
 allow_go_vet_fallback = false

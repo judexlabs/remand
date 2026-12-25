@@ -88,7 +88,7 @@ describe('buildRemandManifest', () => {
       },
     });
 
-    expect(manifest.rules).toHaveLength(35);
+    expect(manifest.rules).toHaveLength(31);
     for (const rule of manifest.rules) {
       expect(Object.keys(rule).sort()).toEqual([
         'defaultAction',
@@ -109,8 +109,9 @@ describe('buildRemandManifest', () => {
 
     expect(manifest.cliSubcommands).toEqual([
       'check',
+      'lint',
       'fmt',
-      'test',
+      'tools',
       'init',
       'ratchet',
       'explain',
@@ -119,10 +120,13 @@ describe('buildRemandManifest', () => {
 
     expect(manifest.mcpTools.map((tool) => tool.name)).toEqual([
       'remand_check',
+      'remand_lint',
       'remand_diff_audit',
       'remand_ratchet_status',
-      'remand_test_receipt',
+      'remand_tools_status',
       'remand_explain_rule',
+      'remand_fmt',
+      'remand_fix',
     ]);
     for (const tool of manifest.mcpTools) {
       expect(tool.description.trim().length).toBeGreaterThan(0);

@@ -137,8 +137,9 @@ fn plugin_and_marketplace_manifests_match_contract() {
     };
     for required in [
         "remand check",
+        "remand lint",
         "remand fmt",
-        "remand test",
+        "remand tools",
         "remand ratchet sync",
         "remand explain",
         "ESCALATE_TO_HUMAN",
@@ -146,6 +147,16 @@ fn plugin_and_marketplace_manifests_match_contract() {
         assert!(
             skill_text.contains(required),
             "SKILL.md must mention `{required}`"
+        );
+    }
+    for forbidden in ["remand test", "--require-evidence", "remand_test_receipt"] {
+        assert!(
+            !skill_text.contains(forbidden),
+            "SKILL.md must not mention removed `{forbidden}`"
+        );
+        assert!(
+            !rules_text.contains(forbidden),
+            "plugins/remand/rules/AGENTS.md must not mention removed `{forbidden}`"
         );
     }
 }
