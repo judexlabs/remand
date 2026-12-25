@@ -293,6 +293,13 @@ fn is_cargo_workspace(root: &Path) -> bool {
     })
 }
 
+enum PackageEdition {
+    Found(String),
+    Workspace,
+    MissingKey,
+    NoSection,
+}
+
 fn resolve_rust_edition(file_abs: &Path, stack_root: &Path) -> String {
     let mut needs_workspace = false;
     let mut current = file_abs.parent();
@@ -301,16 +308,17 @@ fn resolve_rust_edition(file_abs: &Path, stack_root: &Path) -> String {
         if manifest.is_file()
             && let Ok(content) = std::fs::read_to_string(&manifest)
         {
-            if !needs_workspace && let Some(ed) = read_manifest_edition(&content, "package") {
-                if ed == "workspace" {
-                    needs_workspace = true;
-                } else {
-                    return ed;
+            if !needs_workspace {
+                match read_package_edition(&content) {
+                    PackageEdition::Found(ed) => return ed,
+                    PackageEdition::Workspace => needs_workspace = true,
+                    // WHY: In Cargo, a `[package]` section without `edition` defaults to 2015
+                    // rather than inheriting the workspace root edition.
+                    PackageEdition::MissingKey => return "2015".to_owned(),
+                    PackageEdition::NoSection => {}
                 }
             }
-            if needs_workspace
-                && let Some(ed) = read_manifest_edition(&content, "workspace.package")
-            {
+            if needs_workspace && let Some(ed) = read_workspace_package_edition(&content) {
                 return ed;
             }
         }
@@ -319,17 +327,62 @@ fn resolve_rust_edition(file_abs: &Path, stack_root: &Path) -> String {
         }
         current = dir.parent();
     }
-    if let Ok(root_content) = std::fs::read_to_string(stack_root.join("Cargo.toml"))
-        && let Some(ed) = read_manifest_edition(&root_content, "workspace.package")
-            .or_else(|| read_manifest_edition(&root_content, "package"))
-        && ed != "workspace"
+    if needs_workspace
+        && let Ok(root_content) = std::fs::read_to_string(stack_root.join("Cargo.toml"))
+        && let Some(ed) = read_workspace_package_edition(&root_content)
     {
         return ed;
     }
-    "2021".to_owned()
+    "2015".to_owned()
 }
 
-fn read_manifest_edition(content: &str, target_section: &str) -> Option<String> {
+fn read_package_edition(content: &str) -> PackageEdition {
+    let mut saw_package = false;
+    let mut section = String::new();
+    for raw_line in content.lines() {
+        let without_comment = raw_line.split('#').next().unwrap_or("").trim();
+        if without_comment.is_empty() {
+            continue;
+        }
+        if let Some(header) = without_comment
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            section = header.trim().to_owned();
+            if section == "package" {
+                saw_package = true;
+            }
+            continue;
+        }
+        if section != "package" {
+            continue;
+        }
+        let Some((key, val)) = without_comment.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let val = val.trim();
+        if key == "edition.workspace" && val == "true" {
+            return PackageEdition::Workspace;
+        }
+        if key == "edition" {
+            if val.contains("workspace") && val.contains("true") {
+                return PackageEdition::Workspace;
+            }
+            let unquoted = val.trim_matches('"').trim_matches('\'');
+            if !unquoted.is_empty() {
+                return PackageEdition::Found(unquoted.to_owned());
+            }
+        }
+    }
+    if saw_package {
+        PackageEdition::MissingKey
+    } else {
+        PackageEdition::NoSection
+    }
+}
+
+fn read_workspace_package_edition(content: &str) -> Option<String> {
     let mut section = String::new();
     for raw_line in content.lines() {
         let without_comment = raw_line.split('#').next().unwrap_or("").trim();
@@ -343,26 +396,70 @@ fn read_manifest_edition(content: &str, target_section: &str) -> Option<String> 
             section = header.trim().to_owned();
             continue;
         }
-        if section != target_section {
+        if section != "workspace.package" {
             continue;
         }
         let Some((key, val)) = without_comment.split_once('=') else {
             continue;
         };
-        let key = key.trim();
-        let val = val.trim();
-        if key == "edition.workspace" && val == "true" {
-            return Some("workspace".to_owned());
-        }
-        if key == "edition" {
-            if val.contains("workspace") && val.contains("true") {
-                return Some("workspace".to_owned());
-            }
-            let unquoted = val.trim_matches('"').trim_matches('\'');
+        if key.trim() == "edition" {
+            let unquoted = val.trim().trim_matches('"').trim_matches('\'');
             if !unquoted.is_empty() {
                 return Some(unquoted.to_owned());
             }
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_fixture(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent()
+            && let Err(err) = std::fs::create_dir_all(parent)
+        {
+            panic!("mkdir failed for {}: {err}", parent.display());
+        }
+        if let Err(err) = std::fs::write(&path, content) {
+            panic!("write failed for {}: {err}", path.display());
+        }
+    }
+
+    #[test]
+    fn resolve_rust_edition_defaults_to_2015_when_member_package_omits_edition() {
+        let tmp = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        let root = tmp.path();
+        write_fixture(
+            root,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nedition = \"2024\"\n",
+        );
+        write_fixture(
+            root,
+            "crates/legacy/Cargo.toml",
+            "[package]\nname = \"legacy\"\n",
+        );
+        write_fixture(root, "crates/legacy/src/lib.rs", "pub fn old() {}\n");
+        write_fixture(
+            root,
+            "crates/inherited/Cargo.toml",
+            "[package]\nname = \"inherited\"\nedition.workspace = true\n",
+        );
+        write_fixture(root, "crates/inherited/src/lib.rs", "pub fn cur() {}\n");
+
+        assert_eq!(
+            resolve_rust_edition(&root.join("crates/legacy/src/lib.rs"), root),
+            "2015"
+        );
+        assert_eq!(
+            resolve_rust_edition(&root.join("crates/inherited/src/lib.rs"), root),
+            "2024"
+        );
+    }
 }

@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use ignore::WalkBuilder;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use ignore::{Match, WalkBuilder};
 use remand_core::catalog::{AgentAction, Domain};
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::{Diagnostic, compute_fingerprint};
@@ -10,7 +11,8 @@ use crate::DetectedStack;
 use crate::process::path_to_posix;
 use crate::tools::ToolError;
 
-pub(crate) const MAX_ARGV_BYTES: usize = 16_384;
+// WHY: `oxfmt.cmd` on Windows runs through `cmd.exe`, which enforces an 8,191-character limit.
+pub(crate) const MAX_ARGV_BYTES: usize = if cfg!(windows) { 6_000 } else { 16_384 };
 
 const FMT_SKIPPED_DIRS: &[&str] = &[
     ".git",
@@ -184,11 +186,17 @@ pub(crate) fn walk_stack_files(
     let stack_for_filter = stack.clone();
     let repo_for_filter = repo_root.to_path_buf();
     let dir_ignore = ignore_set.clone();
+    let ancestor_ignores = build_ancestor_gitignores(&stack.root, repo_root);
+    let ancestor_ignores_filter = ancestor_ignores.clone();
     walker.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
         }
-        if !entry.file_type().is_some_and(|ft| ft.is_dir()) {
+        let is_dir = entry.file_type().is_some_and(|ft| ft.is_dir());
+        if is_ancestor_gitignored(&ancestor_ignores_filter, entry.path(), is_dir) {
+            return false;
+        }
+        if !is_dir {
             return true;
         }
         let dir_name = entry.file_name().to_str().unwrap_or("");
@@ -239,4 +247,120 @@ pub(crate) fn walk_stack_files(
     files.sort();
     files.dedup();
     WalkedStackFiles { files, saw_ignored }
+}
+
+fn build_ancestor_gitignores(stack_root: &Path, repo_root: &Path) -> Vec<Gitignore> {
+    if stack_root == repo_root || !stack_root.starts_with(repo_root) {
+        return Vec::new();
+    }
+    let mut matchers = Vec::new();
+    // WHY: Follow gitignore(5) precedence: repo `.git/info/exclude` first, then `.gitignore`
+    // files from `repo_root` down to `stack_root` so deeper rules (including `!` negations) win.
+    let exclude_path = repo_root.join(".git").join("info").join("exclude");
+    if let Some(gi) = load_gitignore_at(repo_root, &exclude_path) {
+        matchers.push(gi);
+    }
+
+    let mut dirs = Vec::new();
+    let mut current = Some(stack_root);
+    while let Some(dir) = current {
+        dirs.push(dir);
+        if dir == repo_root {
+            break;
+        }
+        current = dir.parent();
+    }
+    dirs.reverse();
+    for dir in dirs {
+        if let Some(gi) = load_gitignore_at(dir, &dir.join(".gitignore")) {
+            matchers.push(gi);
+        }
+    }
+    matchers
+}
+
+fn load_gitignore_at(base_dir: &Path, file_path: &Path) -> Option<Gitignore> {
+    if !file_path.is_file() {
+        return None;
+    }
+    let mut builder = GitignoreBuilder::new(base_dir);
+    drop(builder.add(file_path));
+    builder.build().ok()
+}
+
+fn is_ancestor_gitignored(matchers: &[Gitignore], path: &Path, is_dir: bool) -> bool {
+    let mut ignored = false;
+    for matcher in matchers {
+        match matcher.matched_path_or_any_parents(path, is_dir) {
+            Match::Ignore(_) => ignored = true,
+            Match::Whitelist(_) => ignored = false,
+            Match::None => {}
+        }
+    }
+    ignored
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_fixture(root: &Path, rel: &str, content: &str) {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent()
+            && let Err(err) = std::fs::create_dir_all(parent)
+        {
+            panic!("mkdir failed for {}: {err}", parent.display());
+        }
+        if let Err(err) = std::fs::write(&path, content) {
+            panic!("write failed for {}: {err}", path.display());
+        }
+    }
+
+    #[test]
+    fn walk_stack_files_respects_monorepo_root_and_intermediate_gitignores_and_exclude() {
+        let tmp = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        let repo_root = tmp.path();
+        write_fixture(
+            repo_root,
+            ".gitignore",
+            "generated/\n*.gen.ts\napps/web/root-only.ts\n",
+        );
+        write_fixture(repo_root, ".git/info/exclude", "scratch.ts\n");
+        write_fixture(repo_root, "apps/.gitignore", "mid-ignored/\n");
+        write_fixture(repo_root, "apps/web/.gitignore", "!keep.gen.ts\n");
+        write_fixture(repo_root, "apps/web/src/app.ts", "export const a = 1;\n");
+        write_fixture(repo_root, "apps/web/keep.gen.ts", "export const k = 1;\n");
+        write_fixture(repo_root, "apps/web/drop.gen.ts", "export const d = 1;\n");
+        write_fixture(repo_root, "apps/web/root-only.ts", "export const r = 1;\n");
+        write_fixture(repo_root, "apps/web/scratch.ts", "export const s = 1;\n");
+        write_fixture(
+            repo_root,
+            "apps/web/generated/out.ts",
+            "export const o = 1;\n",
+        );
+        write_fixture(
+            repo_root,
+            "apps/web/mid-ignored/tmp.ts",
+            "export const m = 1;\n",
+        );
+
+        let stack = DetectedStack {
+            language: "ts".to_owned(),
+            root: repo_root.join("apps/web"),
+            scope: "apps/web".to_owned(),
+        };
+        let walked = walk_stack_files(
+            &stack,
+            repo_root,
+            &RemandConfig::default(),
+            &[".ts"],
+            true,
+            true,
+        );
+        assert_eq!(walked.files, vec!["keep.gen.ts", "src/app.ts"]);
+        assert!(!walked.saw_ignored);
+    }
 }
