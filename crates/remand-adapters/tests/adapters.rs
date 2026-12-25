@@ -60,9 +60,7 @@ fn ts_adapter_parses_oxlint_json_and_maps_remand_lint_rules_to_catalog_ids() {
 
     let stacks = detect_stacks(root, &RemandConfig::default());
     assert_eq!(stacks.len(), 1);
-    assert!(stacks[0].suppressed_ts_rules.contains("RMD-TST-004"));
-    assert!(stacks[0].suppressed_ts_rules.contains("RMD-INT-002"));
-    assert!(stacks[0].suppressed_ts_rules.contains("RMD-CMT-001"));
+    assert_eq!(stacks[0].language, "ts");
 
     let oxlint_json = r#"{
         "diagnostics": [
@@ -124,7 +122,7 @@ fn ts_adapter_parses_oxlint_json_and_maps_remand_lint_rules_to_catalog_ids() {
     assert_eq!(eslint_diags[0].end_col, Some(20));
 
     let runner = FakeRunner::new(
-        &["vp"],
+        &["oxlint", "oxfmt"],
         vec![
             Ok(CommandOutput {
                 status: 1,
@@ -140,16 +138,11 @@ fn ts_adapter_parses_oxlint_json_and_maps_remand_lint_rules_to_catalog_ids() {
     );
     let adapter = TsAdapter::with_runner(runner);
     let out = adapter.check(&stacks[0], &RemandConfig::default(), None);
-    let scoped = out.suppressed_ts_rules_by_scope.get(".");
-    assert!(scoped.is_some_and(|s| s.contains("RMD-TST-004") && s.contains("RMD-CMT-001")));
     assert_eq!(out.diagnostics.len(), 2);
 
     let calls = adapter.runner().recorded_calls();
-    assert_eq!(calls[0].args[0], "lint");
-    assert!(calls[0].args.contains(&"--format".to_owned()));
-    assert!(calls[0].args.contains(&"json".to_owned()));
-    assert!(!calls[0].args.contains(&"check".to_owned()));
-    assert_eq!(calls[1].args, vec!["fmt", "--check"]);
+    assert_eq!(calls[0].args, vec!["--format", "json", "."]);
+    assert_eq!(calls[1].args, vec!["--check"]);
 }
 
 #[test]
@@ -225,8 +218,6 @@ fn python_adapter_parses_ruff_json_and_pytest_junit_xml() {
         language: "python".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: true,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["ruff"],
@@ -320,8 +311,6 @@ fn missing_required_tool_emits_rmd_env_001_escalate_to_human() {
         language: "go".to_owned(),
         root: PathBuf::from("/repo"),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(&["go"], vec![]);
     let adapter = GoAdapter::with_runner(runner);
@@ -342,8 +331,6 @@ fn non_json_tool_crash_emits_blocking_diagnostic_never_silently_passes() {
         language: "rust".to_owned(),
         root: PathBuf::from("/repo"),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["cargo"],

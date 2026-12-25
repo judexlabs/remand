@@ -1,9 +1,9 @@
 //! Native toolchain adapters for TypeScript/JavaScript, Rust, Python, and Go.
 
-mod detect;
-mod detect_lint;
+pub mod detect;
+pub mod ephemeral;
 mod go;
-mod process;
+pub mod process;
 mod python;
 mod rust;
 pub mod tools;
@@ -16,25 +16,18 @@ use std::path::PathBuf;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
 
-pub use detect::{detect_remand_lint_active, detect_stacks, detect_vp_project};
-pub use detect_lint::detect_remand_lint_suppressed_rules;
+pub use detect::{DetectedStack, detect_stacks, has_ancestor_node_modules};
+pub use ephemeral::{
+    GeneratedTsConfigs, write_python_ephemeral_config, write_ts_ephemeral_configs,
+};
 pub use go::{GoAdapter, parse_go_test_json, parse_golangci_lint_json};
 pub use process::{
     CommandOutput, CommandRunner, CommandSpec, ProcessError, SystemCommandRunner,
-    tool_crash_diagnostic,
+    chunk_paths_for_argv, tool_crash_diagnostic,
 };
 pub use python::{PythonAdapter, has_ruff_config, parse_ruff_json};
 pub use rust::{RustAdapter, parse_cargo_test_summary, parse_clippy_json, parse_nextest_summary};
 pub use ts::{TsAdapter, parse_eslint_json, parse_oxlint_json};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DetectedStack {
-    pub language: String,
-    pub root: PathBuf,
-    pub scope: String,
-    pub has_tests: bool,
-    pub suppressed_ts_rules: HashSet<String>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdapterCheckOutput {

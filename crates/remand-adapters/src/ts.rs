@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
 
-use crate::detect::detect_vp_project;
-use crate::detect_lint::detect_remand_lint_suppressed_rules;
 use crate::process::{
     ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
     missing_tool_diagnostic, run_spec, tool_crash_diagnostic,
@@ -19,7 +17,6 @@ pub(crate) const TS_EXTENSIONS: &[&str] =
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TsRunner {
-    Vp,
     Oxlint,
     Eslint,
 }
@@ -56,11 +53,6 @@ impl<R: CommandRunner> TsAdapter<R> {
         stack: &DetectedStack,
         _config: &RemandConfig,
     ) -> Option<(TsRunner, PathBuf)> {
-        if detect_vp_project(&stack.root)
-            && let Some(path) = self.find_bin("vp", &stack.root)
-        {
-            return Some((TsRunner::Vp, path));
-        }
         if let Some(path) = self.find_bin("oxlint", &stack.root) {
             return Some((TsRunner::Oxlint, path));
         }
@@ -87,32 +79,22 @@ impl<R: CommandRunner> TsAdapter<R> {
         check_only: bool,
         targets: &[String],
     ) -> Vec<Diagnostic> {
-        let tool = if detect_vp_project(&stack.root)
-            && let Some(path) = self.find_bin("vp", &stack.root)
-        {
-            ("vp", path)
-        } else if let Some(path) = self.find_bin("oxfmt", &stack.root) {
-            ("oxfmt", path)
-        } else {
-            return missing_tool_diagnostic("ts", "vp/oxfmt", &stack.scope, config)
+        let Some(path) = self.find_bin("oxfmt", &stack.root) else {
+            return missing_tool_diagnostic("ts", "oxfmt", &stack.scope, config)
                 .into_iter()
                 .collect();
         };
 
-        let mut args = if tool.0 == "vp" {
-            vec!["fmt".to_owned()]
-        } else {
-            Vec::new()
-        };
+        let mut args = Vec::new();
         if check_only {
             args.push("--check".to_owned());
         }
         args.extend(targets.iter().cloned());
 
-        match run_spec(&self.runner, tool.1, args, &stack.root) {
+        match run_spec(&self.runner, path, args, &stack.root) {
             Ok(out) if out.status == 0 => Vec::new(),
             Ok(out) if check_only => parse_fmt_check_output(
-                tool.0,
+                "oxfmt",
                 &out.stdout,
                 &out.stderr,
                 out.status,
@@ -120,7 +102,7 @@ impl<R: CommandRunner> TsAdapter<R> {
                 &stack.scope,
             ),
             Ok(out) => vec![tool_crash_diagnostic(
-                tool.0,
+                "oxfmt",
                 &stack.scope,
                 out.status,
                 &out.stdout,
@@ -128,7 +110,7 @@ impl<R: CommandRunner> TsAdapter<R> {
                 "formatter command exited non-zero",
             )],
             Err(err) => vec![tool_crash_diagnostic(
-                tool.0,
+                "oxfmt",
                 &stack.scope,
                 -1,
                 "",
@@ -150,11 +132,6 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         config: &RemandConfig,
         changed_files: Option<&[PathBuf]>,
     ) -> AdapterCheckOutput {
-        let active_rules = if !stack.suppressed_ts_rules.is_empty() {
-            stack.suppressed_ts_rules.clone()
-        } else {
-            detect_remand_lint_suppressed_rules(&stack.root)
-        };
         let targets = match changed_scope_for_stack(stack, changed_files, TS_EXTENSIONS) {
             ChangedScope::Skip => return AdapterCheckOutput::default(),
             ChangedScope::Full => Vec::new(),
@@ -162,34 +139,23 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         };
 
         let Some((runner_kind, program)) = self.resolve_linter(stack, config) else {
-            let expected = if detect_vp_project(&stack.root) {
-                "vp"
-            } else {
-                "oxlint"
-            };
             return AdapterCheckOutput {
-                diagnostics: missing_tool_diagnostic("ts", expected, &stack.scope, config)
+                diagnostics: missing_tool_diagnostic("ts", "oxlint", &stack.scope, config)
                     .into_iter()
                     .collect(),
                 suppressed_ts_rules_by_scope: BTreeMap::new(),
             };
         };
 
-        let (tool_label, args) = build_lint_args(runner_kind, &stack.root, &targets);
-        let mut lint_ran_cleanly = false;
+        let (tool_label, args) = build_lint_args(runner_kind, &targets);
         let mut diagnostics = match run_spec(&self.runner, program, args, &stack.root) {
             Ok(out) => {
                 let parsed = match runner_kind {
-                    TsRunner::Vp | TsRunner::Oxlint => {
-                        parse_oxlint_json(&out.stdout, &stack.root, &stack.scope)
-                    }
+                    TsRunner::Oxlint => parse_oxlint_json(&out.stdout, &stack.root, &stack.scope),
                     TsRunner::Eslint => parse_eslint_json(&out.stdout, &stack.root, &stack.scope),
                 };
                 match parsed {
-                    Ok(list) if !list.is_empty() || out.status == 0 => {
-                        lint_ran_cleanly = true;
-                        list
-                    }
+                    Ok(list) if !list.is_empty() || out.status == 0 => list,
                     Ok(_) => vec![tool_crash_diagnostic(
                         tool_label,
                         &stack.scope,
@@ -218,18 +184,13 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
             )],
         };
 
-        if runner_kind == TsRunner::Vp || self.find_bin("oxfmt", &stack.root).is_some() {
+        if self.find_bin("oxfmt", &stack.root).is_some() {
             diagnostics.extend(self.run_fmt_command(stack, config, true, &targets));
-        }
-
-        let mut suppressed_ts_rules_by_scope = BTreeMap::new();
-        if lint_ran_cleanly && !active_rules.is_empty() {
-            suppressed_ts_rules_by_scope.insert(stack.scope.clone(), active_rules);
         }
 
         AdapterCheckOutput {
             diagnostics,
-            suppressed_ts_rules_by_scope,
+            suppressed_ts_rules_by_scope: BTreeMap::new(),
         }
     }
 
@@ -243,47 +204,16 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
     }
 }
 
-fn build_lint_args(kind: TsRunner, root: &Path, targets: &[String]) -> (&'static str, Vec<String>) {
-    match kind {
-        TsRunner::Vp => {
-            // WHY: `vp check` does not support `--format json`; always invoke `vp lint --format json`.
-            let mut args = vec!["lint".to_owned(), "--format".to_owned(), "json".to_owned()];
-            if root.join("tsconfig.json").is_file() && !vite_config_has_type_check(root) {
-                args.push("--type-check".to_owned());
-            }
-            args.extend(targets.iter().cloned());
-            ("vp", args)
-        }
-        TsRunner::Oxlint => {
-            let mut args = vec!["--format".to_owned(), "json".to_owned()];
-            if targets.is_empty() {
-                args.push(".".to_owned());
-            } else {
-                args.extend(targets.iter().cloned());
-            }
-            ("oxlint", args)
-        }
-        TsRunner::Eslint => {
-            let mut args = vec!["--format".to_owned(), "json".to_owned()];
-            if targets.is_empty() {
-                args.push(".".to_owned());
-            } else {
-                args.extend(targets.iter().cloned());
-            }
-            ("eslint", args)
-        }
-    }
-}
-
-fn vite_config_has_type_check(root: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return false;
+fn build_lint_args(kind: TsRunner, targets: &[String]) -> (&'static str, Vec<String>) {
+    let label = match kind {
+        TsRunner::Oxlint => "oxlint",
+        TsRunner::Eslint => "eslint",
     };
-    entries.flatten().any(|entry| {
-        entry
-            .file_name()
-            .to_str()
-            .is_some_and(|n| n.starts_with("vite.config."))
-            && std::fs::read_to_string(entry.path()).is_ok_and(|src| src.contains("typeCheck"))
-    })
+    let mut args = vec!["--format".to_owned(), "json".to_owned()];
+    if targets.is_empty() {
+        args.push(".".to_owned());
+    } else {
+        args.extend(targets.iter().cloned());
+    }
+    (label, args)
 }

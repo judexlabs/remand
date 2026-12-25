@@ -129,7 +129,9 @@ pub fn missing_tool_diagnostic(
         scope,
         1,
         1,
-        format!("{language} adapter requires `{tool}`, which was not found"),
+        format!(
+            "{language} adapter requires `{tool}`, which was not found; run `remand tools sync` or provision the required toolchain"
+        ),
     )
 }
 
@@ -273,6 +275,29 @@ pub fn truncate_snippet(text: &str, max_chars: usize) -> String {
     }
 }
 
+pub fn chunk_paths_for_argv(paths: &[String], max_bytes: usize) -> Vec<Vec<String>> {
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    let mut chunks = Vec::new();
+    let mut current = Vec::new();
+    let mut current_bytes = 0usize;
+
+    for path in paths {
+        let cost = path.len().saturating_add(1);
+        if !current.is_empty() && current_bytes.saturating_add(cost) > max_bytes {
+            chunks.push(std::mem::take(&mut current));
+            current_bytes = 0;
+        }
+        current_bytes = current_bytes.saturating_add(cost);
+        current.push(path.clone());
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
 pub fn changed_scope_for_stack(
     stack: &DetectedStack,
     changed_files: Option<&[PathBuf]>,
@@ -338,16 +363,9 @@ fn is_full_trigger_config(language: &str, file_name: &str) -> bool {
             file_name == "package.json"
                 || file_name == "tsconfig.json"
                 || (file_name.starts_with("tsconfig.") && file_name.ends_with(".json"))
-                || file_name.starts_with(".oxlintrc")
-                || file_name.starts_with("vite.config.")
-                || file_name.starts_with("vitest.config.")
-                || file_name.starts_with("eslint.config.")
         }
-        "python" => matches!(file_name, "pyproject.toml" | "ruff.toml" | ".ruff.toml"),
-        "go" => matches!(
-            file_name,
-            "go.mod" | "go.sum" | ".golangci.yml" | ".golangci.yaml"
-        ),
+        "python" => file_name == "pyproject.toml",
+        "go" => matches!(file_name, "go.mod" | "go.sum"),
         _ => false,
     }
 }
@@ -371,5 +389,51 @@ mod tests {
             normalize_diag_path("/repo/src/lib.rs", Path::new("/repo"), "."),
             "src/lib.rs"
         );
+    }
+
+    #[test]
+    fn chunk_paths_for_argv_respects_max_bytes_and_preserves_oversized_single_path() {
+        assert!(chunk_paths_for_argv(&[], 16).is_empty());
+        let paths = vec![
+            "a.sql".to_owned(),
+            "b.sql".to_owned(),
+            "very_long_file_name.sql".to_owned(),
+            "c.sql".to_owned(),
+        ];
+        assert_eq!(
+            chunk_paths_for_argv(&paths, 12),
+            vec![
+                vec!["a.sql".to_owned(), "b.sql".to_owned()],
+                vec!["very_long_file_name.sql".to_owned()],
+                vec!["c.sql".to_owned()],
+            ]
+        );
+    }
+
+    #[test]
+    fn missing_tool_diagnostic_advises_remand_tools_sync() {
+        let diag = missing_tool_diagnostic("ts", "oxlint", ".", &RemandConfig::default());
+        let Some(diag) = diag else {
+            panic!("expected diagnostic");
+        };
+        assert_eq!(diag.rule_id, "RMD-ENV-001");
+        assert!(diag.summary.contains("remand tools sync"));
+    }
+
+    #[test]
+    fn is_full_trigger_config_ignores_external_linter_dotfiles() {
+        assert!(is_full_trigger_config("ts", "package.json"));
+        assert!(is_full_trigger_config("ts", "tsconfig.json"));
+        assert!(is_full_trigger_config("ts", "tsconfig.build.json"));
+        assert!(!is_full_trigger_config("ts", ".oxlintrc.json"));
+        assert!(!is_full_trigger_config("ts", "vite.config.ts"));
+        assert!(!is_full_trigger_config("ts", "eslint.config.js"));
+        assert!(is_full_trigger_config("python", "pyproject.toml"));
+        assert!(!is_full_trigger_config("python", "ruff.toml"));
+        assert!(!is_full_trigger_config("python", ".ruff.toml"));
+        assert!(is_full_trigger_config("go", "go.mod"));
+        assert!(is_full_trigger_config("go", "go.sum"));
+        assert!(!is_full_trigger_config("go", ".golangci.yml"));
+        assert!(!is_full_trigger_config("go", ".golangci.yaml"));
     }
 }

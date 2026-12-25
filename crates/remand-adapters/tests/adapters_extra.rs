@@ -5,38 +5,10 @@ use std::path::PathBuf;
 use common::{FakeRunner, write_file};
 use remand_adapters::{
     CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, PythonAdapter, RustAdapter,
-    TsAdapter, detect_remand_lint_active, detect_stacks, has_ruff_config,
+    TsAdapter, detect_stacks, has_ruff_config,
 };
 use remand_core::catalog::AgentAction;
 use remand_core::config::{RemandConfig, Toggle};
-
-#[test]
-fn remand_lint_active_detected_across_all_supported_config_files() {
-    for (file, content) in [
-        (
-            ".oxlintrc.json",
-            r#"{"extends":["@judexlabs/remand-lint/oxlint/strict"]}"#,
-        ),
-        (
-            "eslint.config.js",
-            "import { configs } from '@judexlabs/remand-lint/eslint'; export default [configs.strict];",
-        ),
-        (
-            "vite.config.ts",
-            "import remandLintAll from '@judexlabs/remand-lint/oxlint/all' with { type: 'json' }; export default { lint: { extends: [remandLintAll] } };",
-        ),
-    ] {
-        let tmp = match tempfile::tempdir() {
-            Ok(dir) => dir,
-            Err(err) => panic!("tempdir failed: {err}"),
-        };
-        write_file(tmp.path(), file, content);
-        assert!(
-            detect_remand_lint_active(tmp.path()),
-            "expected remand_lint_active for {file}"
-        );
-    }
-}
 
 #[test]
 fn ts_adapter_fallbacks_go_vet_toggle_and_zero_exit_malformed_json_guard() {
@@ -52,8 +24,6 @@ fn ts_adapter_fallbacks_go_vet_toggle_and_zero_exit_malformed_json_guard() {
         language: "ts".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
 
     let bad_ts_runner = FakeRunner::new(
@@ -73,8 +43,6 @@ fn ts_adapter_fallbacks_go_vet_toggle_and_zero_exit_malformed_json_guard() {
         language: "go".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let mut cfg = RemandConfig::default();
     cfg.languages.go.allow_go_vet_fallback = true;
@@ -124,8 +92,6 @@ fn golangci_lint_v2_flag_selected_when_version_reports_v2() {
         language: "go".to_owned(),
         root: PathBuf::from("/repo"),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["golangci-lint", "gofmt"],
@@ -171,8 +137,6 @@ fn python_adapter_respects_existing_ruff_config_without_injecting_select() {
         language: "python".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let runner = FakeRunner::new(
         &["ruff"],
@@ -210,8 +174,6 @@ fn deleted_only_source_file_triggers_full_stack_check_for_ts_and_rust() {
         language: "ts".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let ts_runner = FakeRunner::new(
         &["oxlint"],
@@ -233,8 +195,6 @@ fn deleted_only_source_file_triggers_full_stack_check_for_ts_and_rust() {
         language: "rust".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let rust_runner = FakeRunner::new(
         &["cargo"],
@@ -275,8 +235,8 @@ fn detect_stacks_polyglot_root_ignores_non_js_files_in_tests_for_ts_has_tests() 
     let stacks = detect_stacks(root, &RemandConfig::default());
     let ts_stack = stacks.iter().find(|s| s.language == "ts");
     let rust_stack = stacks.iter().find(|s| s.language == "rust");
-    assert_eq!(ts_stack.map(|s| s.has_tests), Some(false));
-    assert_eq!(rust_stack.map(|s| s.has_tests), Some(true));
+    assert!(ts_stack.is_some());
+    assert!(rust_stack.is_some());
 }
 
 #[test]
@@ -291,8 +251,6 @@ fn ts_adapter_falls_back_to_eslint_when_vp_and_oxlint_missing() {
         language: "ts".to_owned(),
         root: root.to_path_buf(),
         scope: ".".to_owned(),
-        has_tests: false,
-        suppressed_ts_rules: std::collections::HashSet::new(),
     };
     let eslint_json = r#"[
         {
