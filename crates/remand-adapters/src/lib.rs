@@ -1,5 +1,7 @@
 //! Native static lint and format adapters for TypeScript/JavaScript, Rust, Python, and Go.
 
+pub mod custom;
+mod custom_parse;
 pub mod detect;
 pub mod ephemeral;
 mod go;
@@ -18,6 +20,7 @@ use std::path::{Path, PathBuf};
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
 
+pub use custom::{CustomDiagDefaults, CustomLanguageAdapter};
 pub use detect::{DetectedStack, detect_stacks, has_ancestor_node_modules};
 pub use ephemeral::{
     GeneratedTsConfigs, write_python_ephemeral_config, write_ts_ephemeral_configs,
@@ -100,7 +103,9 @@ pub fn run_adapters_check(
     config: &RemandConfig,
     opts: &AdapterRunOptions<'_>,
 ) -> AdapterCheckOutput {
-    run_adapters_check_with(stacks, config, opts, adapter_for_language)
+    run_adapters_check_with(stacks, config, opts, |lang| {
+        adapter_for_language(lang, config)
+    })
 }
 
 fn run_adapters_check_with<F>(
@@ -183,10 +188,13 @@ pub fn run_adapters_fmt(
             .map(|stack| {
                 let lang = stack.language.clone();
                 let stack_scope = stack.scope.clone();
-                let handle = scope.spawn(move || match adapter_for_language(&stack.language) {
-                    Some(adapter) => adapter.fmt(stack, config, check_only, opts),
-                    None => Vec::new(),
-                });
+                let handle =
+                    scope.spawn(
+                        move || match adapter_for_language(&stack.language, config) {
+                            Some(adapter) => adapter.fmt(stack, config, check_only, opts),
+                            None => Vec::new(),
+                        },
+                    );
                 (lang, stack_scope, handle)
             })
             .collect();
@@ -263,13 +271,15 @@ fn push_unique(tools: &mut Vec<ToolId>, candidate: ToolId) {
     }
 }
 
-fn adapter_for_language(language: &str) -> Option<Box<dyn LanguageAdapter>> {
+fn adapter_for_language(language: &str, config: &RemandConfig) -> Option<Box<dyn LanguageAdapter>> {
     match language {
         "ts" => Some(Box::new(TsAdapter::new())),
         "rust" => Some(Box::new(RustAdapter::new())),
         "python" => Some(Box::new(PythonAdapter::new())),
         "go" => Some(Box::new(GoAdapter::new())),
-        _ => None,
+        other => config.languages.custom.contains_key(other).then(|| {
+            Box::new(CustomLanguageAdapter::new(other.to_owned())) as Box<dyn LanguageAdapter>
+        }),
     }
 }
 

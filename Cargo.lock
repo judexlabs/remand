@@ -662,6 +662,7 @@ dependencies = [
  "fs2",
  "globset",
  "ignore",
+ "regex",
  "remand-core",
  "serde",
  "serde_json",
