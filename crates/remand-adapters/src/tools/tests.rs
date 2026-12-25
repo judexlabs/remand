@@ -16,8 +16,9 @@ use self::helpers::{
     build_tar_gz, build_tar_gz_with_raw_header, build_zip, config_with_cache, must, sha256_hex,
 };
 use super::{
-    BinaryFetcher, SystemToolProvisioner, ToolError, ToolId, ToolProvisioner, extract_tar_gz_safe,
-    extract_zip_safe, find_npm_bin_rel_for, resolve_cache_root_with_env, verify_sha256_hex,
+    BinaryFetcher, SystemToolProvisioner, ToolError, ToolId, ToolProvisioner, UreqBinaryFetcher,
+    extract_tar_gz_safe, extract_zip_safe, find_npm_bin_rel_for, resolve_cache_root_with_env,
+    verify_sha256_hex,
 };
 use crate::process::CommandOutput;
 
@@ -476,4 +477,21 @@ fn tools_clean_removes_only_unreferenced_cached_versions() {
     assert!(locked_slot.exists());
     assert!(lock_path.exists());
     drop(lock_file);
+}
+
+#[test]
+fn ureq_binary_fetcher_builds_agent_with_ring_provider() {
+    let agent = UreqBinaryFetcher.build_agent();
+    let tls = agent.config().tls_config();
+    assert_eq!(tls.provider(), ureq::tls::TlsProvider::Rustls);
+    assert!(matches!(tls.root_certs(), ureq::tls::RootCerts::WebPki));
+    assert!(!tls.disable_verification());
+    let opt = tls.unversioned_rustls_crypto_provider().as_ref();
+    let provider = must(opt.ok_or("no provider"), "ring provider");
+    assert_eq!(
+        provider.cipher_suites,
+        rustls::crypto::ring::DEFAULT_CIPHER_SUITES
+    );
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::clone(provider));
+    assert!(cfg.with_safe_default_protocol_versions().is_ok());
 }

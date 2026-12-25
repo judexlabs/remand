@@ -1,7 +1,17 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use ring::rand::SecureRandom as _;
+use rustls::SignatureScheme;
+use rustls::crypto::{
+    CryptoProvider, GetRandomFailed, KeyProvider, SecureRandom, WebPkiSupportedAlgorithms,
+};
+use rustls::pki_types::PrivateKeyDer;
+use rustls::sign::SigningKey;
 use sha2::{Digest, Sha256};
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+use webpki::ring as webpki_ring;
 
 use super::ToolError;
 use super::archive::{
@@ -11,6 +21,99 @@ use super::registry::{ArchiveKind, BinaryToolSpec};
 
 const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 
+#[derive(Debug)]
+struct RingBackend;
+
+impl SecureRandom for RingBackend {
+    fn fill(&self, buf: &mut [u8]) -> Result<(), GetRandomFailed> {
+        ring::rand::SystemRandom::new()
+            .fill(buf)
+            .map_err(|_| GetRandomFailed)
+    }
+}
+
+impl KeyProvider for RingBackend {
+    fn load_private_key(
+        &self,
+        key_der: PrivateKeyDer<'static>,
+    ) -> Result<Arc<dyn SigningKey>, rustls::Error> {
+        rustls::crypto::ring::sign::any_supported_type(&key_der)
+    }
+}
+
+const RING_SIG_ALGS: WebPkiSupportedAlgorithms = WebPkiSupportedAlgorithms {
+    all: &[
+        webpki_ring::ECDSA_P256_SHA256,
+        webpki_ring::ECDSA_P256_SHA384,
+        webpki_ring::ECDSA_P384_SHA256,
+        webpki_ring::ECDSA_P384_SHA384,
+        webpki_ring::ED25519,
+        webpki_ring::RSA_PSS_2048_8192_SHA256_LEGACY_KEY,
+        webpki_ring::RSA_PSS_2048_8192_SHA384_LEGACY_KEY,
+        webpki_ring::RSA_PSS_2048_8192_SHA512_LEGACY_KEY,
+        webpki_ring::RSA_PKCS1_2048_8192_SHA256,
+        webpki_ring::RSA_PKCS1_2048_8192_SHA384,
+        webpki_ring::RSA_PKCS1_2048_8192_SHA512,
+        webpki_ring::RSA_PKCS1_2048_8192_SHA256_ABSENT_PARAMS,
+        webpki_ring::RSA_PKCS1_2048_8192_SHA384_ABSENT_PARAMS,
+        webpki_ring::RSA_PKCS1_2048_8192_SHA512_ABSENT_PARAMS,
+    ],
+    mapping: &[
+        (
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            &[
+                webpki_ring::ECDSA_P384_SHA384,
+                webpki_ring::ECDSA_P256_SHA384,
+            ],
+        ),
+        (
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            &[
+                webpki_ring::ECDSA_P256_SHA256,
+                webpki_ring::ECDSA_P384_SHA256,
+            ],
+        ),
+        (SignatureScheme::ED25519, &[webpki_ring::ED25519]),
+        (
+            SignatureScheme::RSA_PSS_SHA512,
+            &[webpki_ring::RSA_PSS_2048_8192_SHA512_LEGACY_KEY],
+        ),
+        (
+            SignatureScheme::RSA_PSS_SHA384,
+            &[webpki_ring::RSA_PSS_2048_8192_SHA384_LEGACY_KEY],
+        ),
+        (
+            SignatureScheme::RSA_PSS_SHA256,
+            &[webpki_ring::RSA_PSS_2048_8192_SHA256_LEGACY_KEY],
+        ),
+        (
+            SignatureScheme::RSA_PKCS1_SHA512,
+            &[webpki_ring::RSA_PKCS1_2048_8192_SHA512],
+        ),
+        (
+            SignatureScheme::RSA_PKCS1_SHA384,
+            &[webpki_ring::RSA_PKCS1_2048_8192_SHA384],
+        ),
+        (
+            SignatureScheme::RSA_PKCS1_SHA256,
+            &[webpki_ring::RSA_PKCS1_2048_8192_SHA256],
+        ),
+    ],
+};
+
+// WHY: assemble the ring-backed CryptoProvider from non-deprecated public items
+// so ureq uses ring without pulling aws-lc-sys/cmake or tripping rustls 0.23.48+
+// deprecation warnings on ring::default_provider().
+fn ring_crypto_provider() -> CryptoProvider {
+    CryptoProvider {
+        cipher_suites: rustls::crypto::ring::DEFAULT_CIPHER_SUITES.to_vec(),
+        kx_groups: rustls::crypto::ring::DEFAULT_KX_GROUPS.to_vec(),
+        signature_verification_algorithms: RING_SIG_ALGS,
+        secure_random: &RingBackend,
+        key_provider: &RingBackend,
+    }
+}
+
 pub trait BinaryFetcher: Send + Sync {
     fn fetch(&self, url: &str) -> Result<Vec<u8>, ToolError>;
 }
@@ -18,12 +121,25 @@ pub trait BinaryFetcher: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct UreqBinaryFetcher;
 
+impl UreqBinaryFetcher {
+    pub(crate) fn build_agent(&self) -> ureq::Agent {
+        let crypto_provider = Arc::new(ring_crypto_provider());
+        let tls_config = TlsConfig::builder()
+            .provider(TlsProvider::Rustls)
+            .root_certs(RootCerts::WebPki)
+            .unversioned_rustls_crypto_provider(crypto_provider)
+            .build();
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .tls_config(tls_config)
+            .build()
+            .new_agent()
+    }
+}
+
 impl BinaryFetcher for UreqBinaryFetcher {
     fn fetch(&self, url: &str) -> Result<Vec<u8>, ToolError> {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(120)))
-            .build()
-            .new_agent();
+        let agent = self.build_agent();
         let mut response = agent
             .get(url)
             .call()
