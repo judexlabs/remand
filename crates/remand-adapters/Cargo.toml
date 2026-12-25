@@ -1,6 +1,6 @@
 [package]
 name = "remand-adapters"
-description = "Native linter, formatter, and test-runner adapters (TS/JS, Rust, Python, Go) for Remand."
+description = "Native linter and formatter adapters (TS/JS, Rust, Python, Go) for Remand."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

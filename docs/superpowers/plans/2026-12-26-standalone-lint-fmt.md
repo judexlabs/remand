@@ -55,11 +55,13 @@
 ### Task 1: Core Config v2, Catalog Cleanup, & Evidence Removal (`remand-core`)
 
 **Files:**
+
 - Delete: `crates/remand-core/src/evidence.rs`, `crates/remand-core/src/evidence_tests.rs`
 - Create: `crates/remand-core/src/config_languages.rs`
 - Modify: `catalog/rules.json`, `crates/remand-core/catalog/rules.json`, `crates/remand-core/Cargo.toml`, `crates/remand-core/src/lib.rs`, `crates/remand-core/src/catalog.rs`, `crates/remand-core/src/config.rs`, `crates/remand-core/src/config_tests.rs`, `crates/remand-core/src/diagnostic.rs`, `crates/remand-core/src/render.rs`, `crates/remand-core/src/governance.rs`, `crates/remand-core/src/ratchet.rs`, `crates/remand-core/src/ratchet_scan.rs`, `crates/remand-core/src/ratchet_tests.rs`
 
 **Interfaces:**
+
 - Produces in `remand_core::config`:
   - `CONFIG_VERSION: u32 = 2`
   - `RemandConfig { version, gate, tools, ignore, diff, guards, languages, ratchet }` (`gate.default_mode` defaults to `Mode::Agent`; `diff.lock_configs` defaults to `["remand.toml", "tsconfig*.json", "Cargo.toml", "pyproject.toml", "go.mod", ".github/workflows/*"]`)
@@ -80,6 +82,7 @@
 - [ ] **Step 1: Write failing tests in `crates/remand-core/src/config_tests.rs`, `catalog.rs`, `render.rs`, and `ratchet_tests.rs`**
 
 Add/update tests asserting:
+
 - `RemandConfig::default().version == 2` and `RemandConfig::default().gate.default_mode == Mode::Agent`.
 - `parse_config("version = 1\n", ...)` returns `Err(ConfigError::MigrationRequired { found: 1 })` with a message mentioning `[evidence]` and `[languages.*]`.
 - Parsing a full v2 `remand.toml` with `[tools]`, `[languages.ts]` (`preset = "all"`, `[languages.ts.rules]`, `[[languages.ts.overrides]]` tuple rule `["error", { max = 7 }]`), and `[languages.sql]` succeeds.
@@ -119,11 +122,13 @@ git commit -m "refactor(core): introduce config v2, remove evidence receipts, an
 ### Task 2: Managed Tool Cache & Multi-Source Provisioner (`crates/remand-adapters/src/tools/`)
 
 **Files:**
+
 - Modify: `Cargo.toml` (remove `quick-xml`; add `fs2 = "0.4"`, `flate2 = "1"`, `regex = "1"`, `sha2 = "0.10"`, `tar = "0.4"`, `ureq = { version = "3", default-features = false, features = ["rustls"] }`, `zip = { version = "2", default-features = false, features = ["deflate"] }`), `crates/remand-adapters/Cargo.toml`
 - Create: `crates/remand-adapters/assets/oxc-lock/package.json`, `crates/remand-adapters/assets/oxc-lock/package-lock.json`
 - Create: `crates/remand-adapters/src/tools/mod.rs`, `crates/remand-adapters/src/tools/registry.rs`, `crates/remand-adapters/src/tools/binary.rs`, `crates/remand-adapters/src/tools/npm.rs`, `crates/remand-adapters/src/tools/tests.rs`
 
 **Interfaces:**
+
 - Consumes: `remand_core::config::{RemandConfig, ToolsConfig, NpmClient, CustomToolConfig, CustomToolProvider, CustomArchiveKind}`, `crate::process::{CommandRunner, SystemCommandRunner}`
 - Produces in `remand_adapters::tools`:
   - `pub enum ToolId { Oxc { type_aware: bool }, Ruff, GolangciLint, Cargo, Gofmt, Custom(String) }`
@@ -141,11 +146,12 @@ git commit -m "refactor(core): introduce config v2, remove evidence receipts, an
 Generate canonical `crates/remand-adapters/assets/oxc-lock/package.json` + `package-lock.json` pinning exact `oxlint`, `oxfmt`, `@judexlabs/remand-lint`, and `oxlint-tsgolint` (matching versions in the workspace).
 
 Write unit tests in `tools/tests.rs` (zero live network access, injected fake downloader + fake `CommandRunner`):
+
 - `cache_root_precedence_prefers_env_then_config_then_home`
 - `binary_install_verifies_sha256_writes_ready_stamp_and_reuses_cache`
 - `binary_install_rejects_tampered_sha256_and_leaves_cache_clean`
-- `extract_tar_gz_and_zip_reject_path_traversal_entries` *(Review Focus #1: `../escape` and `/abs/path` return `ToolError::UnsafeArchivePath` without writing outside staging dir)*
-- `concurrent_provision_serializes_via_advisory_lockfile` *(Review Focus #2: two threads resolving the same uncached slot both succeed while invoking the underlying installer exactly once)*
+- `extract_tar_gz_and_zip_reject_path_traversal_entries` _(Review Focus #1: `../escape` and `/abs/path` return `ToolError::UnsafeArchivePath` without writing outside staging dir)_
+- `concurrent_provision_serializes_via_advisory_lockfile` _(Review Focus #2: two threads resolving the same uncached slot both succeed while invoking the underlying installer exactly once)_
 - `offline_or_auto_install_false_returns_offline_error_for_uncached_tool`
 - `npm_provider_runs_ignore_scripts_checks_node_version_and_resolves_bin`
 - `tools_clean_removes_only_unreferenced_cached_versions`
@@ -179,11 +185,13 @@ git commit -m "feat(adapters): add isolated multi-source managed tool cache with
 ### Task 3: Stack Detection Overhaul & Ephemeral Config Generators (`remand-adapters`)
 
 **Files:**
+
 - Delete: `crates/remand-adapters/src/detect_lint.rs`
 - Create: `crates/remand-adapters/src/ephemeral.rs`
 - Modify: `crates/remand-adapters/src/detect.rs`, `crates/remand-adapters/src/process.rs`
 
 **Interfaces:**
+
 - Consumes: `remand_core::config::{RemandConfig, TsPreset, CommentScope}`, `crate::tools::ToolResolution`
 - Produces in `remand_adapters::detect`:
   - `pub struct DetectedStack { pub language: String, pub root: PathBuf, pub scope: String }` (no `has_tests`, no `suppressed_ts_rules`)
@@ -199,7 +207,8 @@ git commit -m "feat(adapters): add isolated multi-source managed tool cache with
 - [ ] **Step 1: Write failing tests in `crates/remand-adapters/src/ephemeral.rs` and `detect.rs`**
 
 Assert:
-- `non_js_repo_with_readme_json_and_yaml_does_not_detect_ts` *(Review Focus #3: repo containing `Cargo.toml`, `src/lib.rs`, `README.md`, `config.json`, `.github/workflows/ci.yml` detects ONLY `rust`, never `ts`)*.
+
+- `non_js_repo_with_readme_json_and_yaml_does_not_detect_ts` _(Review Focus #3: repo containing `Cargo.toml`, `src/lib.rs`, `README.md`, `config.json`, `.github/workflows/ci.yml` detects ONLY `rust`, never `ts`)_.
 - `detect_stacks_activates_custom_language_from_extensions_when_manifests_empty`.
 - `has_ancestor_node_modules_finds_root_node_modules_for_monorepo_subpackage`.
 - `write_ts_ephemeral_configs_disables_contract_comments_when_guards_scope_is_diff_or_custom_prefixes`, returning `suppressed_guard_rules` **without** `RMD-CMT-001`; when `guards.contract_comments == All` with default prefixes and `preset == Strict`, `oxlint.json` enables `remand-lint/contract-comments` and `suppressed_guard_rules` **includes** `RMD-CMT-001`.
@@ -235,10 +244,12 @@ git commit -m "refactor(adapters): replace external config scraping with determi
 ### Task 4: Built-in Static Adapters (`TsAdapter`, `PythonAdapter`, `RustAdapter`, `GoAdapter`)
 
 **Files:**
+
 - Modify: `crates/remand-adapters/src/lib.rs`, `crates/remand-adapters/src/ts.rs`, `crates/remand-adapters/src/ts_parse.rs`, `crates/remand-adapters/src/python.rs`, `crates/remand-adapters/src/rust.rs`, `crates/remand-adapters/src/go.rs`
 - Modify: `crates/remand-adapters/tests/adapters.rs`, `crates/remand-adapters/tests/adapters_extra.rs`, `crates/remand-adapters/tests/adapters_review_fixes.rs`, `crates/remand-adapters/tests/common/mod.rs`
 
 **Interfaces:**
+
 - Consumes: `crate::tools::{ToolId, ToolProvisioner, SystemToolProvisioner}`, `crate::ephemeral::{write_ts_ephemeral_configs, write_python_ephemeral_config}`, `crate::detect::{DetectedStack, has_ancestor_node_modules}`
 - Produces in `remand_adapters`:
   - `pub struct AdapterRunOptions<'a> { pub repo_root: &'a Path, pub changed_files: Option<&'a [PathBuf]>, pub fix: bool, pub include_fmt: bool, pub offline: bool }`
@@ -250,6 +261,7 @@ git commit -m "refactor(adapters): replace external config scraping with determi
 - [ ] **Step 1: Update adapter tests in `crates/remand-adapters/tests/` to cover new contracts**
 
 Write/update tests with fake `CommandRunner` + fake `ToolProvisioner`:
+
 - `TsAdapter`: invokes managed `oxlint` with `--config <repo>/.remand/cache/...oxlint.json --format json`, adds `--fix` when `opts.fix`, adds `--type-aware` & `--type-check` when `tsconfig.json` + ancestor `node_modules` exist (and omits them when no `node_modules` exist in `"auto"` mode), invokes managed `oxfmt` with `--config ... --disable-nested-config` on JS/TS extensions only (unless `fmt_web_assets = true`), skips `oxfmt` when `languages.ts.fmt = false`, emits `RMD-ENV-001` when provisioner returns `OfflineOrDisabled` or `MissingRuntime`.
 - `PythonAdapter`: invokes managed `ruff` with `--config ...ruff.toml --isolated`, passes `--fix` when `opts.fix`, skips `ruff format` when `languages.python.fmt = false`.
 - `RustAdapter`: runs `cargo clippy` (does NOT pass `--fix` even when `opts.fix == true`); in `fmt` write mode with an ignored `.rs` file under `[ignore].paths`, invokes `rustfmt --edition ...` on only non-ignored `.rs` files instead of `cargo fmt --all`.
@@ -284,10 +296,12 @@ git commit -m "refactor(adapters): drive built-in static adapters from managed t
 ### Task 5: Declarative Custom Language Adapter (`[languages.<custom>]`)
 
 **Files:**
+
 - Create: `crates/remand-adapters/src/custom.rs`, `crates/remand-adapters/tests/custom_language.rs`
 - Modify: `crates/remand-adapters/src/lib.rs`
 
 **Interfaces:**
+
 - Consumes: `remand_core::config::CustomLanguageConfig`, `crate::tools::{ToolId, ToolProvisioner}`, `crate::process::{CommandRunner, chunk_paths_for_argv, adapter_diagnostic, format_diagnostic, tool_crash_diagnostic}`
 - Produces in `remand_adapters::custom`:
   - `pub struct CustomLanguageAdapter<R: CommandRunner, P: ToolProvisioner>` implementing `LanguageAdapter`
@@ -298,10 +312,11 @@ git commit -m "refactor(adapters): drive built-in static adapters from managed t
 - [ ] **Step 1: Write failing tests in `crates/remand-adapters/tests/custom_language.rs`**
 
 Assert:
+
 - `custom_lint_parses_sarif_json_regex_and_exit_code_formats` (all 4 formats produce valid `Diagnostic`s with normalized paths and `why`/`fix`/`do_not`).
 - `custom_lint_nonzero_with_zero_parsed_findings_emits_crash_diagnostic` (for `sarif`, `json`, `regex`).
 - `custom_fmt_check_handles_list_files_and_exit_code_and_runs_write_command`.
-- `custom_command_substitutes_files_with_spaces_and_shell_metacharacters_safely` *(Review Focus #4: changed file `src/my file$(whoami).sql` is passed verbatim as a single `CommandSpec.args` element with no shell invocation)*.
+- `custom_command_substitutes_files_with_spaces_and_shell_metacharacters_safely` _(Review Focus #4: changed file `src/my file$(whoami).sql` is passed verbatim as a single `CommandSpec.args` element with no shell invocation)_.
 - `custom_expand_files_chunks_large_file_lists_within_argv_budget`.
 - `custom_language_with_managed_binary_tool_resolves_bin_template`.
 
@@ -333,11 +348,13 @@ git commit -m "feat(adapters): add declarative custom language adapter with SARI
 ### Task 6: CLI Surface Overhaul (`check`, `lint`, `fmt`, `tools`, `init`, `ratchet`, Remove `test`)
 
 **Files:**
+
 - Delete: `crates/remand-cli/src/cmd_test.rs`
 - Create: `crates/remand-cli/src/cmd_tools.rs`
 - Modify: `crates/remand-cli/Cargo.toml`, `crates/remand-cli/src/cli.rs`, `crates/remand-cli/src/main.rs`, `crates/remand-cli/src/runner.rs`, `crates/remand-cli/src/cmd_check.rs`, `crates/remand-cli/src/cmd_check_tests.rs`, `crates/remand-cli/src/cmd_fmt.rs`, `crates/remand-cli/src/cmd_init.rs`, `crates/remand-cli/src/cmd_init_tests.rs`, `crates/remand-cli/src/cmd_ratchet.rs`
 
 **Interfaces:**
+
 - Consumes: `remand_adapters::{AdapterRunOptions, detect_stacks, run_adapters_check, run_adapters_fmt, required_tools_for_stacks}`, `remand_adapters::tools::{ToolProvisioner, SystemToolProvisioner}`
 - Produces in `remand_cli`:
   - `Commands` enum variants in exact order: `Check`, `Lint`, `Fmt`, `Tools`, `Init`, `Ratchet`, `Explain`, `Mcp` (note: `tools/release/src/manifest.ts` parses this enum order directly!)
@@ -349,11 +366,12 @@ git commit -m "feat(adapters): add declarative custom language adapter with SARI
 - [ ] **Step 1: Write/update failing CLI unit tests in `cli.rs`, `cmd_check_tests.rs`, `cmd_init_tests.rs`, `cmd_ratchet.rs`, and `cmd_tools.rs`**
 
 Assert:
+
 - `cli.rs`: parses `check --fix --offline`, `lint --fix --changed --offline`, `fmt --check --changed --format json --offline`, `tools status --format json`, `tools sync`, `tools clean`, `init --sync-tools`; rejects removed `test` subcommand and `--require-evidence` flag.
 - `cmd_check_tests.rs`:
   - Combining `--fix` with `--staged` or `--fast` returns `CliError::Message(...)` (exit `3`).
   - `check` runs lint + fmt check; `lint` (`include_fmt: false`) skips fmt; `check --fix` runs fmt + lint fix before final verification.
-  - `check --fix` in `agent` mode with an unauthorized edit to `remand.toml` still reports `RMD-CFG-001` (`exit_code() == 2`) and leaves `remand.toml` unmodified *(Review Focus #5)*.
+  - `check --fix` in `agent` mode with an unauthorized edit to `remand.toml` still reports `RMD-CFG-001` (`exit_code() == 2`) and leaves `remand.toml` unmodified _(Review Focus #5)_.
   - Default mode when `--mode` omitted and `CI` unset is `Mode::Agent`.
 - `cmd_init_tests.rs`: generates `version = 2`, `default_mode = "agent"`, `[tools]`, `[languages.ts]`, Claude `Stop` hook is `"remand check --mode agent"` (no `--require-evidence`).
 - `cmd_tools.rs`: `status`, `sync`, `clean` render both compact and JSON outputs using fake `ToolProvisioner`.
@@ -387,9 +405,11 @@ git commit -m "feat(cli): add lint and tools subcommands, remove test receipts, 
 ### Task 7: Agent-Native MCP Server (`remand_lint`, `remand_tools_status`, `remand_fmt`, `remand_fix`)
 
 **Files:**
+
 - Modify: `crates/remand-cli/src/cmd_mcp_tools.rs`, `crates/remand-cli/src/cmd_mcp.rs`, `crates/remand-cli/src/cmd_mcp_tests.rs`
 
 **Interfaces:**
+
 - Consumes: `crate::cmd_check::{CheckOptions, execute_check}`, `crate::cmd_fmt::{FmtOptions, execute_fmt}`, `remand_adapters::tools::{ToolProvisioner, SystemToolProvisioner}`, `remand_adapters::{detect_stacks, required_tools_for_stacks}`
 - Produces in `cmd_mcp_tools::tool_definitions()` in exact order:
   1. `remand_check` (read-only: `mode`, `changed`, `fast`, `offline`)
@@ -404,13 +424,14 @@ git commit -m "feat(cli): add lint and tools subcommands, remove test receipts, 
 - [ ] **Step 1: Update failing MCP unit tests in `crates/remand-cli/src/cmd_mcp_tests.rs`**
 
 Assert:
+
 - `tools/list` returns the exact 8 tools above with correct `readOnlyHint` annotations (`true` for first 6, `false` for `remand_fmt` and `remand_fix`).
 - `remand_test_receipt` returns tool error (`unknown tool`).
 - `remand_check` rejects removed `require_evidence` argument and accepts `offline`.
 - `remand_lint` invokes `execute_check` with `include_fmt: false` and returns `schema_version == 2` JSON.
 - `remand_tools_status` returns JSON array of managed tool statuses and cache root.
 - `remand_fmt` invokes `execute_fmt` (`check_only: false`) and returns `schema_version == 2` JSON.
-- `remand_fix` invokes `execute_check` (`include_fmt: true, fix: true`), still returns `RMD-CFG-001` (`exit_code == 2`) when `remand.toml` is modified in agent mode, and never alters `remand.toml` *(Review Focus #5)*.
+- `remand_fix` invokes `execute_check` (`include_fmt: true, fix: true`), still returns `RMD-CFG-001` (`exit_code == 2`) when `remand.toml` is modified in agent mode, and never alters `remand.toml` _(Review Focus #5)_.
 
 - [ ] **Step 2: Run MCP unit tests to verify failure**
 
@@ -438,12 +459,14 @@ git commit -m "feat(mcp): add remand_lint, remand_tools_status, remand_fmt, and 
 ### Task 8: Plugin Contract, Manifest Parity, Adversarial Tests, & Repo Dogfooding
 
 **Files:**
+
 - Modify: `plugins/remand/rules/AGENTS.md`, `plugins/remand/skills/remand/SKILL.md`
 - Modify: `crates/remand-cli/tests/plugin_manifests.rs`, `crates/remand-cli/tests/manifest_parity.rs`, `crates/remand-cli/tests/adversarial.rs`
 - Modify: `tools/release/src/manifest.test.ts`
 - Modify: `remand.toml`, `README.md`, `AGENTS.md`
 
 **Interfaces:**
+
 - Consumes: 8 CLI subcommands from Task 6, 8 MCP tools from Task 7, 31 catalog rules from Task 1, v2 `remand.toml` schema from Task 1.
 
 - [ ] **Step 1: Update contract & adversarial tests first (`plugin_manifests.rs`, `manifest_parity.rs`, `adversarial.rs`, `manifest.test.ts`)**
@@ -485,6 +508,7 @@ git commit -m "docs(remand): align plugin, release manifest tests, adversarial s
 ### Task 9: Full Workspace Verification & Dogfooding Gate
 
 **Files:**
+
 - Verify only (fix any formatting, Clippy, lint, or file-size issues surfaced).
 
 - [ ] **Step 1: Check source file line counts (`< 500` lines rule)**
@@ -495,6 +519,7 @@ Expected: Empty output (no `.rs` or `.ts` file `>= 500` lines).
 - [ ] **Step 2: Run all Rust and TypeScript verification gates**
 
 Run:
+
 ```bash
 cargo fmt --all -- --check && \
 cargo clippy --workspace --all-targets -- -D warnings && \
@@ -504,15 +529,18 @@ pnpm --filter @judexlabs/remand-lint test && \
 pnpm --filter @judexlabs/release-tool test && \
 pnpm lint
 ```
+
 Expected: All commands exit `0` with 0 warnings.
 
 - [ ] **Step 3: Dogfood `remand` on its own repository**
 
 Run:
+
 ```bash
 cargo run --bin remand -- tools status --format json && \
 cargo run --bin remand -- check --fast --mode agent
 ```
+
 Expected: `tools status` outputs valid JSON; `check --fast --mode agent` prints `PASS (mode=agent, exit=0, ...)`. (If online, also run `cargo run --bin remand -- tools sync && cargo run --bin remand -- check --mode agent` to verify live managed `oxc` + `rust` end-to-end.)
 
 - [ ] **Step 4: Verify git cleanliness and public hygiene**

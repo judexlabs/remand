@@ -208,12 +208,10 @@ mod tests {
             Ok(d) => d,
             Err(err) => panic!("tempdir failed: {err}"),
         };
+        let cache_toml = toml::Value::String(dir.path().join("cache").display().to_string());
         if let Err(err) = std::fs::write(
             dir.path().join("remand.toml"),
-            format!(
-                "version = 2\n\n[tools]\ncache_dir = \"{}\"\n",
-                dir.path().join("cache").display()
-            ),
+            format!("version = 2\n\n[tools]\ncache_dir = {cache_toml}\n"),
         ) {
             panic!("write remand.toml failed: {err}");
         }

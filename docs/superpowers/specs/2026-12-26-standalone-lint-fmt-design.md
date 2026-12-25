@@ -58,7 +58,7 @@ This redesign reshapes Remand around four user-decided principles:
 
 - **Public MIT repository:** Strictly self-contained; `tools/release/src/manifest.ts` parses `Commands` in `crates/remand-cli/src/cli.rs`, `tool_definitions()` in `crates/remand-cli/src/cmd_mcp_tools.rs`, and `catalog/rules.json`.
 - **Rust workspace discipline:** Edition 2024, MSRV `1.88`, workspace Clippy denies `unwrap_used`, `expect_used`, `todo`, `unimplemented`, `dbg_macro`, `let_underscore_must_use`; keep `.rs` and `.ts` source files under 500 lines.
-- **Keep existing 4 crates** (`remand-core`, `remand-guards`, `remand-adapters`, `remand-cli`) — place the managed tool subsystem under `crates/remand-adapters/src/tools/` *(architect's call: keeps clean internal module separation while avoiding a 5th crates.io crate and new OIDC Trusted Publisher bootstrap)*.
+- **Keep existing 4 crates** (`remand-core`, `remand-guards`, `remand-adapters`, `remand-cli`) — place the managed tool subsystem under `crates/remand-adapters/src/tools/` _(architect's call: keeps clean internal module separation while avoiding a 5th crates.io crate and new OIDC Trusted Publisher bootstrap)_.
 - **Oxc NAPI runtime reality:** `oxlint@1.98+` and `oxfmt@0.83+` ship on npm as NAPI `.node` addons executed through Node.js (`>= 22.18.0`) to support `jsPlugins` (`@judexlabs/remand-lint`), `oxlint-tsgolint`, and full multi-format `oxfmt`. Therefore Node.js is required **only** when an `npm`-backed language (`ts` or custom `npm` tool) is active; pure Rust, Python, and Go repositories never require Node.js.
 
 ---
@@ -67,11 +67,11 @@ This redesign reshapes Remand around four user-decided principles:
 
 We evaluated three viable architectures (dropping static Rust crate embedding of `oxlint`/`oxfmt`/`ruff` because they do not publish stable embeddable library APIs and cannot cover Go or arbitrary custom languages):
 
-| Approach | Summary | Trade-offs | Outcome |
-| :--- | :--- | :--- | :--- |
+| Approach                                                                                   | Summary                                                                                                                                                                                                                                    | Trade-offs                                                                                                                                                                                                                                                                                             | Outcome                      |
+| :----------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------- |
 | **A. Rust Single Binary + Isolated Multi-Source Tool Cache + Declarative `[languages.*]`** | Single Rust binary manages `~/.remand/tools/` via `npm` (isolated), `binary` (SHA-256), and `system` providers; drives tools via `.remand/cache/*` configs generated from `remand.toml`; supports arbitrary `[languages.<id>]` extensions. | Equal first-class support for all languages without forcing Node.js on Rust/Python/Go repos; directly reuses `oxlint` + `oxfmt` + `@judexlabs/remand-lint` without rewriting 15 JS/TS rules; requires a focused `tools/` cache module and initial network fetch (prewarmable via `remand tools sync`). | **Selected (User Decision)** |
-| **B. npm-First Distribution** | Main CLI ships as an npm package declaring `oxlint`, `oxfmt`, `@judexlabs/remand-lint` as direct `dependencies` alongside platform Rust binaries. | Zero custom npm cache logic for JS/TS, but forces Node.js onto pure Rust/Python/Go repositories and treats non-JS toolchains as second-class. | Rejected |
-| **C. Zero-Node Pure Rust Kernel** | Port remaining `@judexlabs/remand-lint` rules into Rust and replace NAPI `oxlint`/`oxfmt` with Biome or limited standalone binaries. | Zero Node.js dependency, but gives up `oxlint` `jsPlugins`/type-aware and full `oxfmt` format coverage while forcing upfront rewrite/maintenance of all 15 JS/TS rules. | Rejected |
+| **B. npm-First Distribution**                                                              | Main CLI ships as an npm package declaring `oxlint`, `oxfmt`, `@judexlabs/remand-lint` as direct `dependencies` alongside platform Rust binaries.                                                                                          | Zero custom npm cache logic for JS/TS, but forces Node.js onto pure Rust/Python/Go repositories and treats non-JS toolchains as second-class.                                                                                                                                                          | Rejected                     |
+| **C. Zero-Node Pure Rust Kernel**                                                          | Port remaining `@judexlabs/remand-lint` rules into Rust and replace NAPI `oxlint`/`oxfmt` with Biome or limited standalone binaries.                                                                                                       | Zero Node.js dependency, but gives up `oxlint` `jsPlugins`/type-aware and full `oxfmt` format coverage while forcing upfront rewrite/maintenance of all 15 JS/TS rules.                                                                                                                                | Rejected                     |
 
 ---
 
@@ -99,14 +99,14 @@ We evaluated three viable architectures (dropping static Rust crate embedding of
 version = 2
 
 [gate]
-default_mode = "agent"         # "agent" (default) | "human" | "ci"
+default_mode = "agent" # "agent" (default) | "human" | "ci"
 max_issues = 10
 fail_on_missing_tool = true
 
 [tools]
-auto_install = true            # false or --offline fails closed with RMD-ENV-001
-cache_dir = ""                 # optional; precedence: REMAND_TOOLS_DIR -> cache_dir -> ~/.remand/tools
-npm_client = "auto"            # "auto" (npm -> pnpm -> bun) | "npm" | "pnpm" | "bun"
+auto_install = true # false or --offline fails closed with RMD-ENV-001
+cache_dir = "" # optional; precedence: REMAND_TOOLS_DIR -> cache_dir -> ~/.remand/tools
+npm_client = "auto" # "auto" (npm -> pnpm -> bun) | "npm" | "pnpm" | "bun"
 
 # Optional version overrides for built-in tools (human-edited; locked in agent mode)
 # [tools.versions]
@@ -132,19 +132,19 @@ lock_configs = [
 allow_ratchet_shrink_in_agent_mode = true
 
 [guards]
-contract_comments = "diff"     # "diff" | "all" | "off"
+contract_comments = "diff" # "diff" | "all" | "off"
 allowed_comment_prefixes = ["WHY", "INVARIANT", "SAFETY", "WARNING", "WAIVER"]
 max_file_lines = 500
 max_files_per_dir = 20
 
 # Built-in language packs
 [languages.ts]
-enabled = "auto"               # "auto" | true | false
-preset = "strict"              # "recommended" | "strict" | "all"
-type_aware = "auto"            # "auto" | true | false
-type_check = "auto"            # "auto" (matches type_aware) | true | false
-fmt = true                     # set false to avoid ping-pong with an external formatter
-fmt_web_assets = false         # true also formats CSS/JSON/MD/YAML inside the ts scope
+enabled = "auto" # "auto" | true | false
+preset = "strict" # "recommended" | "strict" | "all"
+type_aware = "auto" # "auto" | true | false
+type_check = "auto" # "auto" (matches type_aware) | true | false
+fmt = true # set false to avoid ping-pong with an external formatter
+fmt_web_assets = false # true also formats CSS/JSON/MD/YAML inside the ts scope
 [languages.ts.fmt_options]
 single_quote = true
 semi = true
@@ -205,6 +205,7 @@ allow_go_vet_fallback = false
 ```
 
 #### Schema & Config Calls **[Architect's Call]**
+
 - **Structured TS rule overrides:** `[languages.ts.rules]` accepts either severity strings (`"off" | "warn" | "error"`) or `[severity, options]` tuples (`toml::Value` serialized to JSON), and `[[languages.ts.overrides]]` maps directly to `oxlint.json` `overrides`, enabling `preset = "all"` repos (including `remand` itself) to set per-file caps such as `remand-lint/max-exports-per-module`.
 - **TS `type_aware` + `type_check` monorepo detection:** When `type_aware = "auto"`, Remand enables `--type-aware` only when `tsconfig.json` exists in the stack root **and** a `node_modules` directory exists at or above the stack root up to `repo_root` (preventing false failures on dependency-free fresh repos while working in monorepos). `type_check = "auto"` follows `type_aware` and passes `--type-check` to `oxlint` (using `oxlint-tsgolint`) so agents catch TypeScript compiler errors alongside lint diagnostics; either can be toggled independently.
 - **Custom language semantics:**
