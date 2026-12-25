@@ -1,20 +1,13 @@
-use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::path::Path;
-use std::time::Instant;
 
-use remand_core::catalog::RuleCatalog;
-use remand_core::config::{Mode, OutputFormat, load_config};
+use remand_adapters::tools::{SystemToolProvisioner, ToolProvisioner};
 use remand_core::diagnostic::Verdict;
-use remand_core::diff::{DiffOptions, DiffSnapshot, collect_diff, compute_tree_hash};
-use remand_core::governance::check_config_lock;
-use remand_core::ratchet::evaluate_entropy_and_ratchets;
-use remand_core::render::render_verdict;
-use remand_guards::{GuardRunOptions, run_guards};
 use serde_json::{Map, Value, json};
 
 use crate::cmd_check::{CheckOptions, execute_check};
-use crate::runner::{CliError, EXIT_PASS, base_governance_config};
+use crate::cmd_fmt::{FmtOptions, execute_fmt};
+use crate::runner::{CliError, EXIT_PASS};
 
 const PROTOCOL_2024_11_05: &str = "2024-11-05";
 const PROTOCOL_2025_03_26: &str = "2025-03-26";
@@ -30,6 +23,12 @@ mod tests;
 #[path = "cmd_mcp_tools.rs"]
 mod tools;
 
+pub(crate) struct McpRuntime<'a> {
+    pub run_check: &'a dyn Fn(&Path, &CheckOptions) -> Result<Verdict, CliError>,
+    pub run_fmt: &'a dyn Fn(&Path, &FmtOptions) -> Result<Verdict, CliError>,
+    pub provisioner: &'a dyn ToolProvisioner,
+}
+
 pub fn run_mcp(repo_root: &Path) -> Result<i32, CliError> {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
@@ -39,8 +38,23 @@ pub fn run_mcp(repo_root: &Path) -> Result<i32, CliError> {
 
 pub(crate) fn serve_mcp<R: BufRead, W: Write>(
     repo_root: &Path,
+    reader: R,
+    writer: W,
+) -> Result<(), CliError> {
+    let provisioner = SystemToolProvisioner::new();
+    let runtime = McpRuntime {
+        run_check: &execute_check,
+        run_fmt: &execute_fmt,
+        provisioner: &provisioner,
+    };
+    serve_mcp_with(repo_root, reader, writer, &runtime)
+}
+
+pub(crate) fn serve_mcp_with<R: BufRead, W: Write>(
+    repo_root: &Path,
     mut reader: R,
     mut writer: W,
+    runtime: &McpRuntime<'_>,
 ) -> Result<(), CliError> {
     let mut line = String::new();
     loop {
@@ -57,7 +71,7 @@ pub(crate) fn serve_mcp<R: BufRead, W: Write>(
             continue;
         }
 
-        if let Some(response) = handle_line(repo_root, trimmed) {
+        if let Some(response) = handle_line(repo_root, trimmed, runtime) {
             write_json_line(&mut writer, &response)?;
         }
     }
@@ -79,7 +93,7 @@ fn write_json_line<W: Write>(writer: &mut W, value: &Value) -> Result<(), CliErr
         })
 }
 
-fn handle_line(repo_root: &Path, raw: &str) -> Option<Value> {
+fn handle_line(repo_root: &Path, raw: &str, runtime: &McpRuntime<'_>) -> Option<Value> {
     let parsed: Value = match serde_json::from_str(raw) {
         Ok(val) => val,
         Err(err) => {
@@ -126,7 +140,7 @@ fn handle_line(repo_root: &Path, raw: &str) -> Option<Value> {
             req_id,
             json!({ "tools": tools::tool_definitions() }),
         )),
-        "tools/call" => Some(handle_tools_call(repo_root, req_id, params)),
+        "tools/call" => Some(handle_tools_call(repo_root, req_id, params, runtime)),
         _ => Some(rpc_error(
             req_id,
             JSONRPC_METHOD_NOT_FOUND,
@@ -160,7 +174,12 @@ fn handle_initialize(id: Value, params: Option<&Value>) -> Value {
     )
 }
 
-fn handle_tools_call(repo_root: &Path, id: Value, params: Option<&Value>) -> Value {
+fn handle_tools_call(
+    repo_root: &Path,
+    id: Value,
+    params: Option<&Value>,
+    runtime: &McpRuntime<'_>,
+) -> Value {
     let Some(param_obj) = params.and_then(Value::as_object) else {
         return rpc_error(
             id,
@@ -189,10 +208,16 @@ fn handle_tools_call(repo_root: &Path, id: Value, params: Option<&Value>) -> Val
     };
 
     let outcome = match name {
-        "remand_check" => call_remand_check(repo_root, args),
-        "remand_diff_audit" => call_remand_diff_audit(repo_root, args),
-        "remand_ratchet_status" => call_remand_ratchet_status(repo_root, args),
-        "remand_explain_rule" => call_remand_explain_rule(args),
+        "remand_check" => tools::call_check_tool(repo_root, args, tools::CheckTool::Check, runtime),
+        "remand_lint" => tools::call_check_tool(repo_root, args, tools::CheckTool::Lint, runtime),
+        "remand_diff_audit" => tools::call_remand_diff_audit(repo_root, args),
+        "remand_ratchet_status" => tools::call_remand_ratchet_status(repo_root, args),
+        "remand_tools_status" => {
+            tools::call_remand_tools_status(repo_root, args, runtime.provisioner)
+        }
+        "remand_explain_rule" => tools::call_remand_explain_rule(args),
+        "remand_fmt" => tools::call_remand_fmt(repo_root, args, runtime.run_fmt),
+        "remand_fix" => tools::call_check_tool(repo_root, args, tools::CheckTool::Fix, runtime),
         _ => Err(format!("unknown tool `{name}`")),
     };
 
@@ -202,172 +227,6 @@ fn handle_tools_call(repo_root: &Path, id: Value, params: Option<&Value>) -> Val
             let err_json = json!({ "error": message }).to_string();
             rpc_ok(id, tool_result(err_json, true))
         }
-    }
-}
-
-fn call_remand_check(repo_root: &Path, args: &Map<String, Value>) -> Result<String, String> {
-    reject_unknown_keys(args, &["mode", "changed", "fast"])?;
-    let mode = parse_mode_arg(args)?;
-    let changed = parse_bool_arg(args, "changed", false)?;
-    let fast = parse_bool_arg(args, "fast", false)?;
-
-    let verdict = execute_check(
-        repo_root,
-        &CheckOptions {
-            mode: Some(mode),
-            format: OutputFormat::Json,
-            changed,
-            fast,
-            ..CheckOptions::default()
-        },
-    )
-    .map_err(|err| err.to_string())?;
-    Ok(render_verdict(&verdict, OutputFormat::Json, None))
-}
-
-fn call_remand_diff_audit(repo_root: &Path, args: &Map<String, Value>) -> Result<String, String> {
-    reject_unknown_keys(args, &["mode"])?;
-    let mode = parse_mode_arg(args)?;
-    let started = Instant::now();
-    let config = load_config(repo_root).map_err(|err| err.to_string())?;
-    let diff = collect_diff(
-        repo_root,
-        &DiffOptions {
-            base: config.diff.base.clone(),
-            staged_only: false,
-        },
-    )
-    .map_err(|err| err.to_string())?;
-    let tree_hash =
-        compute_tree_hash(repo_root, &config.ignore.paths, false).map_err(|err| err.to_string())?;
-
-    let mut diagnostics = Vec::new();
-    let gov_config = base_governance_config(&config, mode, &diff);
-    diagnostics.extend(check_config_lock(&gov_config, mode, &diff));
-
-    let guard_out = run_guards(
-        repo_root,
-        &config,
-        &diff,
-        &GuardRunOptions {
-            mode,
-            suppress_ts_rules: HashSet::new(),
-            fast_diff_only: true,
-        },
-    )
-    .map_err(|err| err.to_string())?;
-    diagnostics.extend(guard_out.diagnostics);
-
-    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let mut verdict = Verdict {
-        mode,
-        elapsed_ms,
-        tree_hash,
-        diagnostics,
-        ratchet_summary: None,
-    };
-    verdict.sort_and_dedup();
-    Ok(render_verdict(&verdict, OutputFormat::Json, None))
-}
-
-fn call_remand_ratchet_status(
-    repo_root: &Path,
-    args: &Map<String, Value>,
-) -> Result<String, String> {
-    reject_unknown_keys(args, &["mode"])?;
-    let mode = parse_mode_arg(args)?;
-    let config = load_config(repo_root).map_err(|err| err.to_string())?;
-    let empty_diff = DiffSnapshot {
-        repo_root: repo_root.to_path_buf(),
-        base_ref: None,
-        has_head: false,
-        files: Vec::new(),
-    };
-    let guard_out = run_guards(
-        repo_root,
-        &config,
-        &empty_diff,
-        &GuardRunOptions {
-            mode,
-            suppress_ts_rules: HashSet::new(),
-            fast_diff_only: false,
-        },
-    )
-    .map_err(|err| err.to_string())?;
-    let report = evaluate_entropy_and_ratchets(repo_root, &config, &guard_out.ratchet_counts)
-        .map_err(|err| err.to_string())?;
-
-    let tracked = report
-        .metrics
-        .iter()
-        .filter(|m| m.baseline.is_some())
-        .count();
-    let exceeded = report
-        .diagnostics
-        .iter()
-        .filter(|d| d.rule_id != "RMD-RAT-002")
-        .count();
-    let lowerable = report
-        .diagnostics
-        .iter()
-        .filter(|d| d.rule_id == "RMD-RAT-002")
-        .count();
-
-    let payload = json!({
-        "mode": mode,
-        "total_metrics": report.metrics.len(),
-        "tracked_baselines": tracked,
-        "exceeded": exceeded,
-        "lowerable": lowerable,
-        "metrics": report.metrics,
-        "diagnostics": report.diagnostics,
-    });
-    serde_json::to_string_pretty(&payload).map_err(|err| err.to_string())
-}
-
-fn call_remand_explain_rule(args: &Map<String, Value>) -> Result<String, String> {
-    reject_unknown_keys(args, &["rule_id"])?;
-    let rule_id = args
-        .get("rule_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "missing or empty string argument `rule_id`".to_owned())?;
-    let spec = RuleCatalog::builtin()
-        .get(rule_id)
-        .ok_or_else(|| format!("unknown rule ID `{rule_id}`"))?;
-    serde_json::to_string_pretty(spec).map_err(|err| err.to_string())
-}
-
-fn reject_unknown_keys(args: &Map<String, Value>, allowed: &[&str]) -> Result<(), String> {
-    for key in args.keys() {
-        if !allowed.contains(&key.as_str()) {
-            return Err(format!("unexpected argument `{key}`"));
-        }
-    }
-    Ok(())
-}
-
-fn parse_mode_arg(args: &Map<String, Value>) -> Result<Mode, String> {
-    match args.get("mode") {
-        None | Some(Value::Null) => Ok(Mode::Agent),
-        Some(Value::String(raw)) => match raw.as_str() {
-            "agent" => Ok(Mode::Agent),
-            "human" => Ok(Mode::Human),
-            "ci" => Ok(Mode::Ci),
-            other => Err(format!(
-                "invalid mode `{other}`; expected \"agent\", \"human\", or \"ci\""
-            )),
-        },
-        Some(_) => Err("invalid argument `mode`; expected string".to_owned()),
-    }
-}
-
-fn parse_bool_arg(args: &Map<String, Value>, key: &str, default: bool) -> Result<bool, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(Value::Bool(val)) => Ok(*val),
-        Some(_) => Err(format!("invalid argument `{key}`; expected boolean")),
     }
 }
 
