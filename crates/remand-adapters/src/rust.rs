@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
-use remand_core::diff::compute_tree_hash;
-use remand_core::evidence::ScopeReceipt;
 use serde::Deserialize;
 
 use crate::process::{
@@ -13,7 +11,7 @@ use crate::process::{
     changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
     run_spec, tool_crash_diagnostic,
 };
-use crate::{AdapterCheckOutput, AdapterError, DetectedStack, LanguageAdapter};
+use crate::{AdapterCheckOutput, DetectedStack, LanguageAdapter};
 
 const RUST_TRIGGER_SUFFIXES: &[&str] = &[".rs", "Cargo.toml", "Cargo.lock"];
 
@@ -182,73 +180,6 @@ impl<R: CommandRunner> LanguageAdapter for RustAdapter<R> {
         check_only: bool,
     ) -> Vec<Diagnostic> {
         self.run_fmt(stack, config, check_only)
-    }
-
-    fn test(
-        &self,
-        stack: &DetectedStack,
-        config: &RemandConfig,
-        extra_args: &[String],
-    ) -> Result<ScopeReceipt, AdapterError> {
-        if !self.runner.exists(Path::new("cargo"), &stack.root) {
-            return Err(AdapterError::MissingTool {
-                language: "rust".to_owned(),
-                tool: "cargo".to_owned(),
-                detail: "cargo binary was not found on PATH".to_owned(),
-            });
-        }
-
-        let use_nextest = self.runner.exists(Path::new("cargo-nextest"), &stack.root);
-        let (runner_name, mut args) = if use_nextest {
-            (
-                "cargo nextest",
-                vec!["nextest".to_owned(), "run".to_owned()],
-            )
-        } else {
-            ("cargo test", vec!["test".to_owned()])
-        };
-        args.extend(extra_args.iter().cloned());
-
-        let out =
-            run_spec(&self.runner, PathBuf::from("cargo"), args, &stack.root).map_err(|err| {
-                AdapterError::ToolFailed {
-                    tool: runner_name.to_owned(),
-                    exit_code: -1,
-                    detail: err.to_string(),
-                }
-            })?;
-
-        let combined = format!("{}\n{}", out.stdout, out.stderr);
-        let parsed = if use_nextest {
-            parse_nextest_summary(&combined).or_else(|_| parse_cargo_test_summary(&combined))
-        } else {
-            parse_cargo_test_summary(&combined)
-        };
-        let (passed, failed, skipped) = parsed.map_err(|message| AdapterError::ToolFailed {
-            tool: runner_name.to_owned(),
-            exit_code: out.status,
-            detail: message,
-        })?;
-
-        let scope_hash =
-            compute_tree_hash(&stack.root, &config.ignore.paths, true).map_err(|err| {
-                AdapterError::ToolFailed {
-                    tool: runner_name.to_owned(),
-                    exit_code: out.status,
-                    detail: err.to_string(),
-                }
-            })?;
-
-        Ok(ScopeReceipt {
-            language: "rust".to_owned(),
-            scope: stack.scope.clone(),
-            runner: runner_name.to_owned(),
-            passed,
-            failed,
-            skipped,
-            exit_code: out.status,
-            scope_hash,
-        })
     }
 }
 

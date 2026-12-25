@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
-use remand_core::diff::compute_tree_hash;
-use remand_core::evidence::ScopeReceipt;
 use serde::Deserialize;
 
 use crate::process::{
@@ -13,7 +11,7 @@ use crate::process::{
     changed_scope_for_stack, format_diagnostic, missing_tool_diagnostic, normalize_diag_path,
     run_spec, tool_crash_diagnostic,
 };
-use crate::{AdapterCheckOutput, AdapterError, DetectedStack, LanguageAdapter};
+use crate::{AdapterCheckOutput, DetectedStack, LanguageAdapter};
 
 const GO_EXTENSIONS: &[&str] = &[".go"];
 
@@ -196,7 +194,7 @@ impl<R: CommandRunner> LanguageAdapter for GoAdapter<R> {
                     "failed to launch golangci-lint",
                 )],
             }
-        } else if config.adapters.go.allow_go_vet_fallback
+        } else if config.languages.go.allow_go_vet_fallback
             && self.runner.exists(Path::new("go"), &stack.root)
         {
             self.run_go_vet(stack)
@@ -224,59 +222,6 @@ impl<R: CommandRunner> LanguageAdapter for GoAdapter<R> {
         check_only: bool,
     ) -> Vec<Diagnostic> {
         self.run_gofmt(stack, config, check_only, &[])
-    }
-
-    fn test(
-        &self,
-        stack: &DetectedStack,
-        config: &RemandConfig,
-        extra_args: &[String],
-    ) -> Result<ScopeReceipt, AdapterError> {
-        if !self.runner.exists(Path::new("go"), &stack.root) {
-            return Err(AdapterError::MissingTool {
-                language: "go".to_owned(),
-                tool: "go".to_owned(),
-                detail: "go binary was not found on PATH".to_owned(),
-            });
-        }
-
-        let mut args = vec!["test".to_owned(), "-json".to_owned(), "./...".to_owned()];
-        args.extend(extra_args.iter().cloned());
-
-        let out =
-            run_spec(&self.runner, PathBuf::from("go"), args, &stack.root).map_err(|err| {
-                AdapterError::ToolFailed {
-                    tool: "go test".to_owned(),
-                    exit_code: -1,
-                    detail: err.to_string(),
-                }
-            })?;
-
-        let (passed, failed, skipped) =
-            parse_go_test_json(&out.stdout).map_err(|message| AdapterError::Parse {
-                tool: "go test".to_owned(),
-                message,
-            })?;
-
-        let scope_hash =
-            compute_tree_hash(&stack.root, &config.ignore.paths, true).map_err(|err| {
-                AdapterError::ToolFailed {
-                    tool: "go test".to_owned(),
-                    exit_code: out.status,
-                    detail: err.to_string(),
-                }
-            })?;
-
-        Ok(ScopeReceipt {
-            language: "go".to_owned(),
-            scope: stack.scope.clone(),
-            runner: "go test".to_owned(),
-            passed,
-            failed,
-            skipped,
-            exit_code: out.status,
-            scope_hash,
-        })
     }
 }
 

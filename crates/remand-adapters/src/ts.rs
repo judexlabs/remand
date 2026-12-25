@@ -3,9 +3,6 @@ use std::path::{Path, PathBuf};
 
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
-use remand_core::diff::compute_tree_hash;
-use remand_core::evidence::ScopeReceipt;
-use tempfile::NamedTempFile;
 
 use crate::detect::detect_vp_project;
 use crate::detect_lint::detect_remand_lint_suppressed_rules;
@@ -13,9 +10,9 @@ use crate::process::{
     ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
     missing_tool_diagnostic, run_spec, tool_crash_diagnostic,
 };
+use crate::ts_parse::parse_fmt_check_output;
 pub use crate::ts_parse::{parse_eslint_json, parse_oxlint_json};
-use crate::ts_parse::{parse_fmt_check_output, parse_tap_summary, parse_vitest_json};
-use crate::{AdapterCheckOutput, AdapterError, DetectedStack, LanguageAdapter};
+use crate::{AdapterCheckOutput, DetectedStack, LanguageAdapter};
 
 pub(crate) const TS_EXTENSIONS: &[&str] =
     &[".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
@@ -57,29 +54,18 @@ impl<R: CommandRunner> TsAdapter<R> {
     fn resolve_linter(
         &self,
         stack: &DetectedStack,
-        config: &RemandConfig,
+        _config: &RemandConfig,
     ) -> Option<(TsRunner, PathBuf)> {
-        match config.adapters.ts.runner.as_str() {
-            "vp" => self.find_bin("vp", &stack.root).map(|p| (TsRunner::Vp, p)),
-            "oxlint" => self
-                .find_bin("oxlint", &stack.root)
-                .map(|p| (TsRunner::Oxlint, p)),
-            "eslint" => self
-                .find_bin("eslint", &stack.root)
-                .map(|p| (TsRunner::Eslint, p)),
-            _ => {
-                if detect_vp_project(&stack.root)
-                    && let Some(path) = self.find_bin("vp", &stack.root)
-                {
-                    return Some((TsRunner::Vp, path));
-                }
-                if let Some(path) = self.find_bin("oxlint", &stack.root) {
-                    return Some((TsRunner::Oxlint, path));
-                }
-                self.find_bin("eslint", &stack.root)
-                    .map(|p| (TsRunner::Eslint, p))
-            }
+        if detect_vp_project(&stack.root)
+            && let Some(path) = self.find_bin("vp", &stack.root)
+        {
+            return Some((TsRunner::Vp, path));
         }
+        if let Some(path) = self.find_bin("oxlint", &stack.root) {
+            return Some((TsRunner::Oxlint, path));
+        }
+        self.find_bin("eslint", &stack.root)
+            .map(|p| (TsRunner::Eslint, p))
     }
 
     fn find_bin(&self, name: &str, root: &Path) -> Option<PathBuf> {
@@ -101,7 +87,7 @@ impl<R: CommandRunner> TsAdapter<R> {
         check_only: bool,
         targets: &[String],
     ) -> Vec<Diagnostic> {
-        let tool = if (detect_vp_project(&stack.root) || config.adapters.ts.runner == "vp")
+        let tool = if detect_vp_project(&stack.root)
             && let Some(path) = self.find_bin("vp", &stack.root)
         {
             ("vp", path)
@@ -176,9 +162,7 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         };
 
         let Some((runner_kind, program)) = self.resolve_linter(stack, config) else {
-            let expected = if config.adapters.ts.runner != "auto" {
-                config.adapters.ts.runner.as_str()
-            } else if detect_vp_project(&stack.root) {
+            let expected = if detect_vp_project(&stack.root) {
                 "vp"
             } else {
                 "oxlint"
@@ -256,100 +240,6 @@ impl<R: CommandRunner> LanguageAdapter for TsAdapter<R> {
         check_only: bool,
     ) -> Vec<Diagnostic> {
         self.run_fmt_command(stack, config, check_only, &[])
-    }
-
-    fn test(
-        &self,
-        stack: &DetectedStack,
-        config: &RemandConfig,
-        extra_args: &[String],
-    ) -> Result<ScopeReceipt, AdapterError> {
-        let (runner_name, program, mut args, use_tap) = if detect_vp_project(&stack.root)
-            && let Some(path) = self.find_bin("vp", &stack.root)
-        {
-            (
-                "vp test",
-                path,
-                vec!["test".to_owned(), "--reporter=json".to_owned()],
-                false,
-            )
-        } else if let Some(path) = self.find_bin("vitest", &stack.root) {
-            (
-                "vitest",
-                path,
-                vec!["run".to_owned(), "--reporter=json".to_owned()],
-                false,
-            )
-        } else if self.runner.exists(Path::new("node"), &stack.root) {
-            (
-                "node --test",
-                PathBuf::from("node"),
-                vec!["--test".to_owned(), "--test-reporter=tap".to_owned()],
-                true,
-            )
-        } else {
-            return Err(AdapterError::MissingTool {
-                language: "ts".to_owned(),
-                tool: "vp/vitest/node".to_owned(),
-                detail: "no JS/TS test runner found".to_owned(),
-            });
-        };
-        let report_file = if use_tap {
-            None
-        } else {
-            Some(NamedTempFile::new().map_err(|source| AdapterError::Io {
-                path: stack.root.join("vitest-report.json"),
-                source,
-            })?)
-        };
-        if let Some(tmp) = &report_file {
-            args.push(format!("--outputFile={}", tmp.path().display()));
-        }
-        args.extend(extra_args.iter().cloned());
-
-        let out = run_spec(&self.runner, program, args, &stack.root).map_err(|err| {
-            AdapterError::ToolFailed {
-                tool: runner_name.to_owned(),
-                exit_code: -1,
-                detail: err.to_string(),
-            }
-        })?;
-
-        let (passed, failed, skipped) = if use_tap {
-            parse_tap_summary(&out.stdout)
-        } else {
-            // WHY: Vitest 5 / `vp test --reporter=json` writes JSON to disk and prints a banner; `--outputFile` avoids polluting the workspace tree hash.
-            let from_file = report_file
-                .as_ref()
-                .and_then(|tmp| std::fs::read_to_string(tmp.path()).ok())
-                .filter(|raw| !raw.trim().is_empty());
-            let payload = from_file.as_deref().unwrap_or(&out.stdout);
-            parse_vitest_json(payload)
-        }
-        .map_err(|message| AdapterError::Parse {
-            tool: runner_name.to_owned(),
-            message,
-        })?;
-
-        let scope_hash =
-            compute_tree_hash(&stack.root, &config.ignore.paths, true).map_err(|err| {
-                AdapterError::ToolFailed {
-                    tool: runner_name.to_owned(),
-                    exit_code: out.status,
-                    detail: err.to_string(),
-                }
-            })?;
-
-        Ok(ScopeReceipt {
-            language: "ts".to_owned(),
-            scope: stack.scope.clone(),
-            runner: runner_name.to_owned(),
-            passed,
-            failed,
-            skipped,
-            exit_code: out.status,
-            scope_hash,
-        })
     }
 }
 

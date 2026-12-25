@@ -6,6 +6,7 @@ mod go;
 mod process;
 mod python;
 mod rust;
+pub mod tools;
 mod ts;
 mod ts_parse;
 
@@ -14,7 +15,6 @@ use std::path::PathBuf;
 
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
-use remand_core::evidence::ScopeReceipt;
 
 pub use detect::{detect_remand_lint_active, detect_stacks, detect_vp_project};
 pub use detect_lint::detect_remand_lint_suppressed_rules;
@@ -23,7 +23,7 @@ pub use process::{
     CommandOutput, CommandRunner, CommandSpec, ProcessError, SystemCommandRunner,
     tool_crash_diagnostic,
 };
-pub use python::{PythonAdapter, has_ruff_config, parse_junit_xml, parse_ruff_json};
+pub use python::{PythonAdapter, has_ruff_config, parse_ruff_json};
 pub use rust::{RustAdapter, parse_cargo_test_summary, parse_clippy_json, parse_nextest_summary};
 pub use ts::{TsAdapter, parse_eslint_json, parse_oxlint_json};
 
@@ -82,12 +82,6 @@ pub trait LanguageAdapter: Send + Sync {
         config: &RemandConfig,
         check_only: bool,
     ) -> Vec<Diagnostic>;
-    fn test(
-        &self,
-        stack: &DetectedStack,
-        config: &RemandConfig,
-        extra_args: &[String],
-    ) -> Result<ScopeReceipt, AdapterError>;
 }
 
 pub fn run_adapters_check(
@@ -181,23 +175,6 @@ pub fn run_adapters_fmt(
     });
     sort_diagnostics(&mut diagnostics);
     diagnostics
-}
-
-pub fn run_adapters_test(
-    stacks: &[DetectedStack],
-    config: &RemandConfig,
-    extra_args: &[String],
-) -> Result<Vec<ScopeReceipt>, AdapterError> {
-    let mut receipts = Vec::with_capacity(stacks.len());
-    for stack in stacks {
-        let Some(adapter) = adapter_for_language(&stack.language) else {
-            return Err(AdapterError::UnsupportedLanguage {
-                language: stack.language.clone(),
-            });
-        };
-        receipts.push(adapter.test(stack, config, extra_args)?);
-    }
-    Ok(receipts)
 }
 
 fn adapter_for_language(language: &str) -> Option<Box<dyn LanguageAdapter>> {

@@ -188,10 +188,10 @@ fn build_stack(repo_root: &Path, root: &Path, lang: &str, ignore_set: &GlobSet) 
 
 fn adapter_toggle(config: &RemandConfig, lang: &str) -> Toggle {
     match lang {
-        "ts" => config.adapters.ts.enabled,
-        "rust" => config.adapters.rust.enabled,
-        "python" => config.adapters.python.enabled,
-        "go" => config.adapters.go.enabled,
+        "ts" => config.languages.ts.enabled,
+        "rust" => config.languages.rust.enabled,
+        "python" => config.languages.python.enabled,
+        "go" => config.languages.go.enabled,
         _ => Toggle::Disabled,
     }
 }

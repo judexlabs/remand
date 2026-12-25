@@ -6,8 +6,8 @@ use common::{FakeRunner, write_file};
 use remand_adapters::{
     CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, PythonAdapter, RustAdapter,
     TsAdapter, detect_stacks, has_ruff_config, parse_cargo_test_summary, parse_clippy_json,
-    parse_eslint_json, parse_go_test_json, parse_golangci_lint_json, parse_junit_xml,
-    parse_nextest_summary, parse_oxlint_json, parse_ruff_json,
+    parse_eslint_json, parse_go_test_json, parse_golangci_lint_json, parse_nextest_summary,
+    parse_oxlint_json, parse_ruff_json,
 };
 use remand_core::catalog::{AgentAction, Domain};
 use remand_core::config::RemandConfig;
@@ -221,14 +221,6 @@ fn python_adapter_parses_ruff_json_and_pytest_junit_xml() {
     assert_eq!(diags[0].end_line, Some(5));
     assert_eq!(diags[0].end_col, Some(15));
 
-    let xml = r#"<?xml version="1.0" encoding="utf-8"?>
-<testsuites>
-  <testsuite name="pytest" errors="1" failures="1" skipped="2" tests="9" time="0.25">
-    <testcase classname="tests.test_app" name="test_ok" time="0.01"/>
-  </testsuite>
-</testsuites>"#;
-    assert_eq!(parse_junit_xml(xml), Ok((5, 2, 2)));
-
     let stack = DetectedStack {
         language: "python".to_owned(),
         root: root.to_path_buf(),
@@ -334,7 +326,7 @@ fn missing_required_tool_emits_rmd_env_001_escalate_to_human() {
     let runner = FakeRunner::new(&["go"], vec![]);
     let adapter = GoAdapter::with_runner(runner);
     let config = RemandConfig::default();
-    assert!(!config.adapters.go.allow_go_vet_fallback);
+    assert!(!config.languages.go.allow_go_vet_fallback);
     assert!(config.gate.fail_on_missing_tool);
 
     let out = adapter.check(&stack, &config, None);

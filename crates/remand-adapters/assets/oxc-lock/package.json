@@ -1,0 +1,11 @@
+{
+  "name": "remand-oxc-tools",
+  "private": true,
+  "version": "0.1.0",
+  "dependencies": {
+    "@judexlabs/remand-lint": "0.1.2",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000"
+  }
+}
