@@ -412,26 +412,60 @@ fn validate_custom_fmt(id: &str, fmt: &CustomFmtConfig) -> Result<(), ConfigErro
 }
 
 pub(super) fn is_exact_semver(raw: &str) -> bool {
-    if raw.is_empty()
-        || raw.bytes().any(|b| {
-            b.is_ascii_whitespace() || matches!(b, b'^' | b'~' | b'*' | b'>' | b'<' | b'=' | b'|')
+    let (without_build, build) = match raw.split_once('+') {
+        Some((left, right)) => (left, Some(right)),
+        None => (raw, None),
+    };
+    let (core, prerelease) = match without_build.split_once('-') {
+        Some((left, right)) => (left, Some(right)),
+        None => (without_build, None),
+    };
+
+    let mut core_parts = core.split('.');
+    let (Some(major), Some(minor), Some(patch), None) = (
+        core_parts.next(),
+        core_parts.next(),
+        core_parts.next(),
+        core_parts.next(),
+    ) else {
+        return false;
+    };
+    if ![major, minor, patch]
+        .into_iter()
+        .all(is_canonical_numeric_ident)
+    {
+        return false;
+    }
+
+    if let Some(pre) = prerelease
+        && !pre.split('.').all(|ident| {
+            is_semver_ident(ident)
+                && (!ident.bytes().all(|b| b.is_ascii_digit()) || is_canonical_numeric_ident(ident))
         })
     {
         return false;
     }
-    let without_build = raw.split_once('+').map_or(raw, |(left, _)| left);
-    let core = without_build
-        .split_once('-')
-        .map_or(without_build, |(left, _)| left);
-    let mut parts = core.split('.');
-    let (Some(major), Some(minor), Some(patch), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
+
+    if let Some(meta) = build
+        && !meta.split('.').all(is_semver_ident)
+    {
         return false;
-    };
-    [major, minor, patch]
-        .into_iter()
-        .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    }
+
+    true
+}
+
+fn is_canonical_numeric_ident(ident: &str) -> bool {
+    !ident.is_empty()
+        && ident.bytes().all(|b| b.is_ascii_digit())
+        && (ident.len() == 1 || !ident.starts_with('0'))
+}
+
+fn is_semver_ident(ident: &str) -> bool {
+    !ident.is_empty()
+        && ident
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 fn validation_err(message: String) -> ConfigError {

@@ -424,6 +424,42 @@ archive = "tar.gz"
 bin = "sqlfluff"
 "#;
     assert!(parse_config(valid_binary, Path::new("remand.toml")).is_ok());
+
+    for valid in [
+        "0.14.0",
+        "1.0.0-alpha.1",
+        "1.0.0-alpha-1.0+build.001",
+        "1.0.0+20130313144700",
+    ] {
+        let raw = format!("version = 2\n[tools.versions]\noxlint = \"{valid}\"\n");
+        assert!(
+            parse_config(&raw, Path::new("remand.toml")).is_ok(),
+            "expected valid exact semver `{valid}`"
+        );
+    }
+
+    for invalid in [
+        "01.02.03",
+        "1.0.0-",
+        "1.0.0+",
+        "1.0.0-alpha..1",
+        "1.0.0-01",
+        "1.0.0-a+b+c",
+        "1.0.0-foo@bar",
+        "1.0.0-../evil",
+        "1.0.0-a;b",
+        "1.0.0+build..1",
+        "1.0.0+bad@meta",
+    ] {
+        let raw = format!("version = 2\n[tools.versions]\noxlint = \"{invalid}\"\n");
+        assert!(
+            matches!(
+                parse_config(&raw, Path::new("remand.toml")),
+                Err(ConfigError::Validation { .. })
+            ),
+            "expected Validation error for invalid semver `{invalid}`"
+        );
+    }
 }
 
 #[test]
