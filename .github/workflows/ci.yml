@@ -45,6 +45,8 @@ jobs:
       - run: pnpm --filter @judexlabs/remand-lint build
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Check docs manifest generation
+        run: pnpm exec judex-release manifest --check
       - run: sh -n scripts/install.sh
       - run: pnpm lint
       - run: cargo run --bin remand -- test

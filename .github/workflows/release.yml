@@ -116,6 +116,11 @@ jobs:
           node-version: '26'
           package-manager-cache: false
 
+      - name: Generate docs-manifest.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node tools/release/src/cli.ts manifest --tag "${TAG}" --output docs-manifest.json
+
       - name: Extract release notes from CHANGELOG.md
         env:
           TAG: ${{ github.ref_name }}
@@ -139,6 +144,88 @@ jobs:
           else
             gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest=false
           fi
+
+      - name: Upload docs-manifest.json release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "${TAG}" docs-manifest.json --clobber
+
+      - name: Mint GitHub App token for downstream docs sync
+        id: docs_sync_token
+        if: needs.publish-lint.outputs.is_prerelease == 'false' && vars.DOCS_SYNC_APP_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.DOCS_SYNC_APP_ID }}
+          private-key: ${{ secrets.DOCS_SYNC_APP_PRIVATE_KEY }}
+          owner: judexlabs
+          repositories: 'docs,website'
+          permission-contents: write
+
+      - name: Dispatch downstream docs sync
+        if: needs.publish-lint.outputs.is_prerelease == 'false'
+        env:
+          DOCS_SYNC_APP_ID: ${{ vars.DOCS_SYNC_APP_ID }}
+          DOCS_SYNC_TOKEN: ${{ steps.docs_sync_token.outputs.token }}
+          DOCS_SYNC_TOKEN_OUTCOME: ${{ steps.docs_sync_token.outcome }}
+          SOURCE_ID: remand
+          REPO: judexlabs/remand
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.publish-lint.outputs.version }}
+          ASSET_NAME: docs-manifest.json
+          CHANGELOG_URL: https://github.com/judexlabs/remand/blob/release/packages/remand-lint/CHANGELOG.md
+          RELEASE_URL: https://github.com/judexlabs/remand/releases/tag/${{ github.ref_name }}
+        run: |
+          if [ -z "${DOCS_SYNC_APP_ID}" ]; then
+            echo "::warning::Skipping downstream docs sync dispatch: DOCS_SYNC_APP_ID is not configured."
+            exit 0
+          fi
+          if [ "${DOCS_SYNC_TOKEN_OUTCOME}" != "success" ] || [ -z "${DOCS_SYNC_TOKEN}" ]; then
+            echo "::warning::Skipping downstream docs sync dispatch: failed to mint GitHub App token (outcome: ${DOCS_SYNC_TOKEN_OUTCOME})."
+            exit 0
+          fi
+          PAYLOAD="$(node -e '
+            const payload = {
+              event_type: "upstream-manifest-updated",
+              client_payload: {
+                sourceId: process.env.SOURCE_ID,
+                repo: process.env.REPO,
+                tag: process.env.TAG,
+                version: process.env.VERSION,
+                assetName: process.env.ASSET_NAME,
+                changelogUrl: process.env.CHANGELOG_URL,
+                releaseUrl: process.env.RELEASE_URL,
+              },
+            };
+            process.stdout.write(JSON.stringify(payload));
+          ')"
+          RESP_FILE="$(mktemp)"
+          trap 'rm -f "${RESP_FILE}"' EXIT
+          for TARGET_REPO in docs website; do
+            : > "${RESP_FILE}"
+            if ! HTTP_CODE="$(curl -sS -o "${RESP_FILE}" -w '%{http_code}' \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${DOCS_SYNC_TOKEN}" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: application/json" \
+              --data "${PAYLOAD}" \
+              "https://api.github.com/repos/judexlabs/${TARGET_REPO}/dispatches")"; then
+              HTTP_CODE="000"
+            fi
+            case "${HTTP_CODE}" in
+              2[0-9][0-9])
+                echo "Dispatched upstream-manifest-updated to judexlabs/${TARGET_REPO} (HTTP ${HTTP_CODE})."
+                ;;
+              *)
+                echo "::warning::Failed to dispatch upstream-manifest-updated to judexlabs/${TARGET_REPO} (HTTP ${HTTP_CODE})."
+                if [ -s "${RESP_FILE}" ]; then
+                  cat "${RESP_FILE}" || true
+                fi
+                ;;
+            esac
+          done
 
   verify-cli:
     if: startsWith(github.ref_name, 'remand@')
@@ -407,6 +494,11 @@ jobs:
           )
           cat release-assets/SHA256SUMS.txt
 
+      - name: Generate docs-manifest.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node tools/release/src/cli.ts manifest --tag "${TAG}" --output docs-manifest.json
+
       - name: Extract release notes from CHANGELOG.md
         env:
           TAG: ${{ github.ref_name }}
@@ -436,3 +528,85 @@ jobs:
             gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES_FILE}" --latest=false
           fi
           gh release upload "${TAG}" release-assets/* --clobber
+
+      - name: Upload docs-manifest.json release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "${TAG}" docs-manifest.json --clobber
+
+      - name: Mint GitHub App token for downstream docs sync
+        id: docs_sync_token
+        if: needs.verify-cli.outputs.is_prerelease == 'false' && vars.DOCS_SYNC_APP_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.DOCS_SYNC_APP_ID }}
+          private-key: ${{ secrets.DOCS_SYNC_APP_PRIVATE_KEY }}
+          owner: judexlabs
+          repositories: 'docs,website'
+          permission-contents: write
+
+      - name: Dispatch downstream docs sync
+        if: needs.verify-cli.outputs.is_prerelease == 'false'
+        env:
+          DOCS_SYNC_APP_ID: ${{ vars.DOCS_SYNC_APP_ID }}
+          DOCS_SYNC_TOKEN: ${{ steps.docs_sync_token.outputs.token }}
+          DOCS_SYNC_TOKEN_OUTCOME: ${{ steps.docs_sync_token.outcome }}
+          SOURCE_ID: remand
+          REPO: judexlabs/remand
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify-cli.outputs.version }}
+          ASSET_NAME: docs-manifest.json
+          CHANGELOG_URL: https://github.com/judexlabs/remand/blob/release/CHANGELOG.md
+          RELEASE_URL: https://github.com/judexlabs/remand/releases/tag/${{ github.ref_name }}
+        run: |
+          if [ -z "${DOCS_SYNC_APP_ID}" ]; then
+            echo "::warning::Skipping downstream docs sync dispatch: DOCS_SYNC_APP_ID is not configured."
+            exit 0
+          fi
+          if [ "${DOCS_SYNC_TOKEN_OUTCOME}" != "success" ] || [ -z "${DOCS_SYNC_TOKEN}" ]; then
+            echo "::warning::Skipping downstream docs sync dispatch: failed to mint GitHub App token (outcome: ${DOCS_SYNC_TOKEN_OUTCOME})."
+            exit 0
+          fi
+          PAYLOAD="$(node -e '
+            const payload = {
+              event_type: "upstream-manifest-updated",
+              client_payload: {
+                sourceId: process.env.SOURCE_ID,
+                repo: process.env.REPO,
+                tag: process.env.TAG,
+                version: process.env.VERSION,
+                assetName: process.env.ASSET_NAME,
+                changelogUrl: process.env.CHANGELOG_URL,
+                releaseUrl: process.env.RELEASE_URL,
+              },
+            };
+            process.stdout.write(JSON.stringify(payload));
+          ')"
+          RESP_FILE="$(mktemp)"
+          trap 'rm -f "${RESP_FILE}"' EXIT
+          for TARGET_REPO in docs website; do
+            : > "${RESP_FILE}"
+            if ! HTTP_CODE="$(curl -sS -o "${RESP_FILE}" -w '%{http_code}' \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${DOCS_SYNC_TOKEN}" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: application/json" \
+              --data "${PAYLOAD}" \
+              "https://api.github.com/repos/judexlabs/${TARGET_REPO}/dispatches")"; then
+              HTTP_CODE="000"
+            fi
+            case "${HTTP_CODE}" in
+              2[0-9][0-9])
+                echo "Dispatched upstream-manifest-updated to judexlabs/${TARGET_REPO} (HTTP ${HTTP_CODE})."
+                ;;
+              *)
+                echo "::warning::Failed to dispatch upstream-manifest-updated to judexlabs/${TARGET_REPO} (HTTP ${HTTP_CODE})."
+                if [ -s "${RESP_FILE}" ]; then
+                  cat "${RESP_FILE}" || true
+                fi
+                ;;
+            esac
+          done

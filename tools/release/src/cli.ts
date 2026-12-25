@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { sha256Hex } from './canonical.ts';
+import { writeRemandManifest } from './manifest.ts';
 import {
   extractReleaseNotes,
   runRelease,
@@ -11,6 +15,7 @@ const USAGE = [
   '  judex-release <cli|lint> [bump|semver] [--preid <id>] [--dry-run] [--no-verify] [--allow-empty] [--allow-branch] [--with-lint] [--note <text>]',
   '  judex-release verify-tag --tag <git-tag> [--github-output <path>]',
   '  judex-release notes --tag <git-tag> [--output <file>]',
+  '  judex-release manifest [--tag <git-tag>] [--output <file>] [--check]',
 ].join('\n');
 
 function readFlagValue(
@@ -129,6 +134,77 @@ function handleNotes(args: readonly string[], cwd: string): void {
   }
 }
 
+function resolveRepoRoot(startDir: string): string {
+  let current = path.resolve(startDir);
+  while (true) {
+    const hasCargo = fs.existsSync(path.join(current, 'Cargo.toml'));
+    const hasCatalog = fs.existsSync(path.join(current, 'catalog/rules.json'));
+    if (hasCargo && hasCatalog) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      throw new Error(
+        'Could not locate Remand repository root (Cargo.toml and catalog/rules.json).',
+      );
+    }
+    current = parent;
+  }
+}
+
+function handleManifest(args: readonly string[], cwd: string): void {
+  let tag: string | undefined;
+  let output: string | undefined;
+  let check = false;
+
+  for (let index = 0; index < args.length; index += 1) {
+    const token = args[index];
+    if (token === undefined) {
+      continue;
+    }
+
+    if (token === '--tag' || token.startsWith('--tag=')) {
+      const parsed = readFlagValue(args, index, '--tag');
+      tag = parsed.value;
+      index += parsed.consumed;
+      continue;
+    }
+
+    if (token === '--output' || token.startsWith('--output=')) {
+      const parsed = readFlagValue(args, index, '--output');
+      output = parsed.value;
+      index += parsed.consumed;
+      continue;
+    }
+
+    if (token === '--check') {
+      check = true;
+      continue;
+    }
+
+    throw new Error(`Unknown flag for manifest: ${token}`);
+  }
+
+  const repoRoot = resolveRepoRoot(cwd);
+  const outputPath = output !== undefined ? path.resolve(cwd, output) : undefined;
+  const json = writeRemandManifest({
+    repoRoot,
+    ...(tag !== undefined ? { tag } : {}),
+    ...(outputPath !== undefined ? { outputPath } : {}),
+    check,
+  });
+
+  if (check) {
+    const label = outputPath ?? 'remand manifest';
+    process.stdout.write(`Verified ${label} (sha256=${sha256Hex(json)})\n`);
+    return;
+  }
+
+  if (outputPath === undefined) {
+    process.stdout.write(json);
+  }
+}
+
 function handleRelease(targetArg: string, args: readonly string[], cwd: string): void {
   if (targetArg !== 'cli' && targetArg !== 'lint') {
     throw new Error(`Unknown target "${targetArg}". Expected cli or lint.`);
@@ -238,6 +314,11 @@ function main(): void {
 
   if (first === 'notes') {
     handleNotes(rest, cwd);
+    return;
+  }
+
+  if (first === 'manifest') {
+    handleManifest(rest, cwd);
     return;
   }
 
