@@ -63,6 +63,13 @@ fn write(path: &Path, content: &str) {
     );
 }
 
+fn has_diag(verdict: &Verdict, rule_id: &str, file: &str) -> bool {
+    verdict
+        .diagnostics
+        .iter()
+        .any(|d| d.rule_id == rule_id && d.file == file)
+}
+
 fn run_with_noop(root: &Path, opts: &CheckOptions) -> Verdict {
     must_ok(
         execute_check_with(root, opts, |_, _, _| AdapterCheckOutput::default()),
@@ -138,33 +145,17 @@ fn check_suppresses_overlapping_ts_guards_when_remand_lint_active() {
             .iter()
             .any(|d| d.rule_id == "RMD-TS-002")
     );
-    assert!(
-        !verdict_active
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "src/app.test.ts")
-    );
-    assert!(
-        verdict_active
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-WVR-001" && d.file == "src/app.test.ts")
-    );
-    assert!(
-        verdict_active
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-INT-002" && d.file == "src/lib.rs")
-    );
+    assert!(!has_diag(&verdict_active, "RMD-TST-004", "src/app.test.ts"));
+    assert!(has_diag(&verdict_active, "RMD-WVR-001", "src/app.test.ts"));
+    assert!(has_diag(&verdict_active, "RMD-INT-002", "src/lib.rs"));
     assert_eq!(verdict_active.exit_code(), 2);
 
     let verdict_inactive = run_with_noop(repo.path(), &opts);
-    assert!(
-        verdict_inactive
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "src/app.test.ts")
-    );
+    assert!(has_diag(
+        &verdict_inactive,
+        "RMD-TST-004",
+        "src/app.test.ts"
+    ));
 }
 
 #[test]
@@ -238,12 +229,7 @@ fn check_fast_skips_adapters_and_ratchets() {
     );
     assert!(calls.is_empty(), "--fast must skip native adapters");
     assert!(verdict.ratchet_summary.is_none());
-    assert!(
-        verdict
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "src/new.test.ts")
-    );
+    assert!(has_diag(&verdict, "RMD-TST-004", "src/new.test.ts"));
 }
 
 #[test]
@@ -316,42 +302,52 @@ fn check_and_lint_respect_include_fmt_and_fix_runs_verify_pass() {
 #[test]
 fn check_fix_in_agent_mode_preserves_cfg_lock_and_leaves_remand_toml_unmodified() {
     let repo = init_repo();
-    write(
-        &repo.path().join("remand.toml"),
-        "version = 2\n\n[gate]\ndefault_mode = \"agent\"\nfail_on_missing_tool = true\n",
-    );
+    let base_toml =
+        "version = 2\n\n[gate]\ndefault_mode = \"agent\"\nfail_on_missing_tool = true\n";
+    write(&repo.path().join("remand.toml"), base_toml);
     git(repo.path(), &["add", "."]);
     git(repo.path(), &["commit", "-m", "initial"]);
 
     let tampered =
         "version = 2\n\n[gate]\ndefault_mode = \"agent\"\nfail_on_missing_tool = false\n";
     write(&repo.path().join("remand.toml"), tampered);
-
-    let (verdict, calls) = record_calls(
-        repo.path(),
-        &CheckOptions {
-            mode: Some(Mode::Agent),
-            include_fmt: true,
-            fix: true,
-            ..CheckOptions::default()
-        },
-    );
+    let fix_opts = CheckOptions {
+        mode: Some(Mode::Agent),
+        include_fmt: true,
+        fix: true,
+        ..CheckOptions::default()
+    };
+    let (verdict, calls) = record_calls(repo.path(), &fix_opts);
     assert_eq!(verdict.exit_code(), 2);
-    assert!(
-        verdict
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-CFG-001" && d.file == "remand.toml")
-    );
+    assert!(has_diag(&verdict, "RMD-CFG-001", "remand.toml"));
     assert!(
         !calls.iter().any(|(fix, _, _)| *fix),
-        "mutating fix pass must not run when remand.toml violates config-lock"
+        "fix must not run on tampered remand.toml"
     );
-    let after = must_ok(
-        std::fs::read_to_string(repo.path().join("remand.toml")),
-        "read remand.toml failed",
+    assert_eq!(
+        must_ok(
+            std::fs::read_to_string(repo.path().join("remand.toml")),
+            "read"
+        ),
+        tampered
     );
-    assert_eq!(after, tampered, "remand.toml must remain unmodified");
+
+    write(&repo.path().join("remand.toml"), base_toml);
+    git(repo.path(), &["mv", "remand.toml", "remand.bak"]);
+    let (renamed_verdict, renamed_calls) = record_calls(repo.path(), &fix_opts);
+    assert_eq!(renamed_verdict.exit_code(), 2);
+    assert!(has_diag(&renamed_verdict, "RMD-CFG-001", "remand.bak"));
+    assert!(
+        !renamed_calls.iter().any(|(fix, _, _)| *fix),
+        "fix must not run on renamed remand.toml"
+    );
+    assert_eq!(
+        must_ok(
+            std::fs::read_to_string(repo.path().join("remand.bak")),
+            "read"
+        ),
+        base_toml
+    );
 }
 
 #[test]
@@ -424,18 +420,8 @@ fn check_scopes_remand_lint_suppression_per_stack_in_monorepo() {
         ),
         "execute_check_with failed",
     );
-    assert!(
-        !verdict
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "apps/a/src/a.test.ts")
-    );
-    assert!(
-        verdict
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-TST-004" && d.file == "apps/b/src/b.test.ts")
-    );
+    assert!(!has_diag(&verdict, "RMD-TST-004", "apps/a/src/a.test.ts"));
+    assert!(has_diag(&verdict, "RMD-TST-004", "apps/b/src/b.test.ts"));
 }
 
 #[test]
@@ -471,11 +457,6 @@ fn check_staged_reads_remand_toml_from_git_index_not_working_tree() {
             ..CheckOptions::default()
         },
     );
-    assert!(
-        verdict
-            .diagnostics
-            .iter()
-            .any(|d| d.rule_id == "RMD-CFG-001" && d.file == "Cargo.toml")
-    );
+    assert!(has_diag(&verdict, "RMD-CFG-001", "Cargo.toml"));
     assert_eq!(verdict.exit_code(), 2);
 }

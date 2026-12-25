@@ -6,7 +6,7 @@ use remand_adapters::{
     AdapterCheckOutput, AdapterRunOptions, DetectedStack, detect_stacks, run_adapters_check,
 };
 use remand_core::catalog::RuleCatalog;
-use remand_core::config::{CONFIG_FILE_NAME, Mode, OutputFormat, RemandConfig, load_config};
+use remand_core::config::{Mode, OutputFormat, RemandConfig, load_config};
 use remand_core::diagnostic::{Diagnostic, Verdict};
 use remand_core::diff::{DiffOptions, collect_diff, compute_tree_hash};
 use remand_core::governance::check_config_lock;
@@ -105,11 +105,8 @@ where
         .collect();
 
     if opts.fix {
-        // WHY: Skip mutating auto-fixes when remand.toml itself violates config-lock in agent mode.
-        let config_tampered = pre_fix_lock_diags
-            .iter()
-            .any(|d| normalize_posix(&d.file) == CONFIG_FILE_NAME);
-        if !config_tampered {
+        // WHY: Skip mutating auto-fixes when any config-lock violation exists in agent mode (including renamed remand.toml).
+        if pre_fix_lock_diags.is_empty() {
             let fix_scope = if !opts.all && opts.changed {
                 Some(adapter_changed_paths.as_slice())
             } else {
