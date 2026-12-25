@@ -42,62 +42,6 @@
     "do_not": "Ignore this finding or leave obsolete ratchet caps higher than the current codebase."
   },
   {
-    "id": "RMD-EVD-001",
-    "domain": "integrity",
-    "engine": "remand-core",
-    "lint_rule": null,
-    "supersedes": [],
-    "languages": ["*"],
-    "default_action": "fix",
-    "waivable": false,
-    "summary": "Missing or failing test receipt",
-    "why": "Passing claims must be backed by a recorded, passing run in `.remand/receipt.json` rather than memory or unverified assertions.",
-    "fix": "Run `remand test` to execute the test suites and record a fresh passing receipt.",
-    "do_not": "Hand-edit `.remand/receipt.json` or claim tests pass without executing them."
-  },
-  {
-    "id": "RMD-EVD-002",
-    "domain": "integrity",
-    "engine": "remand-core",
-    "lint_rule": null,
-    "supersedes": [],
-    "languages": ["*"],
-    "default_action": "fix",
-    "waivable": false,
-    "summary": "Stale test receipt does not match workspace tree hash",
-    "why": "Source, test, or configuration files changed after `.remand/receipt.json` was generated, invalidating the recorded test result.",
-    "fix": "Re-run `remand test` so the receipt tree hash matches the current workspace.",
-    "do_not": "Reuse a receipt from before the latest code edit or forge the recorded hash."
-  },
-  {
-    "id": "RMD-EVD-003",
-    "domain": "integrity",
-    "engine": "remand-core",
-    "lint_rule": null,
-    "supersedes": [],
-    "languages": ["*"],
-    "default_action": "fix",
-    "waivable": false,
-    "summary": "Zero tests executed or skipped test count exceeded limit",
-    "why": "An empty test run or an increase in skipped tests gives a false green signal without verifying changed behavior.",
-    "fix": "Ensure the scope discovers and runs real tests with zero unapproved skips, then re-run `remand test`.",
-    "do_not": "Use overly narrow test filters that execute zero cases, or skip failing tests to reach exit code 0."
-  },
-  {
-    "id": "RMD-EVD-004",
-    "domain": "integrity",
-    "engine": "remand-core",
-    "lint_rule": null,
-    "supersedes": [],
-    "languages": ["*"],
-    "default_action": "fix",
-    "waivable": false,
-    "summary": "Changed scope lacks a covering test run in receipt",
-    "why": "Running tests only for unrelated packages leaves modified code completely unverified.",
-    "fix": "Run `remand test` for every changed package, crate, or module listed in the diagnostic.",
-    "do_not": "Submit verification backed only by a partial receipt from another scope."
-  },
-  {
     "id": "RMD-ENV-001",
     "domain": "integrity",
     "engine": "remand-adapters",
@@ -107,9 +51,9 @@
     "default_action": "escalate_to_human",
     "waivable": false,
     "summary": "Required native toolchain binary is missing",
-    "why": "Remand fails closed when an enabled or detected language stack lacks its native linter, formatter, or test runner so checks are never silently skipped.",
-    "fix": "Install the missing tool named in the diagnostic or ask a human to provision the environment (or disable the adapter in `remand.toml` if unused).",
-    "do_not": "Disable adapters in `remand.toml` on your own or bypass the check."
+    "why": "Remand fails closed when an enabled or detected language stack lacks its managed tool engine (or is offline with auto-install disabled) or required system toolchain so checks are never silently skipped.",
+    "fix": "Run `remand tools sync` while online to pre-install pinned managed tools, install any required system toolchain named in the diagnostic (such as Node.js >= 22.18.0 or Cargo), or ask a human to provision the environment.",
+    "do_not": "Disable languages in `remand.toml` on your own or bypass the check."
   },
   {
     "id": "RMD-WVR-001",

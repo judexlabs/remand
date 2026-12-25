@@ -1,6 +1,6 @@
 [package]
 name = "remand-core"
-description = "Core configuration, rule catalog, diff hashing, evidence receipts, and entropy ratchets for Remand."
+description = "Core configuration, rule catalog, diff hashing, and entropy ratchets for Remand."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,6 +17,7 @@ workspace = true
 blake3.workspace = true
 globset.workspace = true
 ignore.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -469,6 +469,7 @@ dependencies = [
  "blake3",
  "globset",
  "ignore",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

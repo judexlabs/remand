@@ -6,7 +6,7 @@ use crate::catalog::{AgentAction, Domain, RuleCatalog};
 use crate::config::{Mode, OutputFormat};
 use crate::diagnostic::{Diagnostic, Verdict};
 
-pub const JSON_SCHEMA_VERSION: u32 = 1;
+pub const JSON_SCHEMA_VERSION: u32 = 2;
 pub const SARIF_SCHEMA_URL: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 pub const SARIF_VERSION: &str = "2.1.0";
 
@@ -78,7 +78,6 @@ struct JsonVerdict<'a> {
     issue_count: usize,
     diagnostics: &'a [Diagnostic],
     ratchet_summary: &'a Option<serde_json::Value>,
-    evidence_summary: &'a Option<serde_json::Value>,
 }
 
 fn render_json(verdict: &Verdict) -> String {
@@ -96,7 +95,6 @@ fn render_json(verdict: &Verdict) -> String {
         issue_count: verdict.diagnostics.len(),
         diagnostics: &verdict.diagnostics,
         ratchet_summary: &verdict.ratchet_summary,
-        evidence_summary: &verdict.evidence_summary,
     };
     pretty_json(&payload, "verdict json")
 }
@@ -246,7 +244,6 @@ mod tests {
             tree_hash: "abc".to_owned(),
             diagnostics: vec![],
             ratchet_summary: None,
-            evidence_summary: None,
         };
         assert_eq!(empty.exit_code(), 0);
 
@@ -261,7 +258,6 @@ mod tests {
                 sample_diag("RMD-TST-004", "src/b.ts", 4, 2, "fixed sleep"),
             ],
             ratchet_summary: None,
-            evidence_summary: None,
         };
         verdict.sort_and_dedup();
         assert_eq!(verdict.diagnostics.len(), 3);
@@ -282,7 +278,6 @@ mod tests {
                 "lower ratchet",
             )],
             ratchet_summary: None,
-            evidence_summary: None,
         };
         assert_eq!(
             ratchet_only.diagnostics[0].action,
@@ -310,7 +305,6 @@ mod tests {
             tree_hash: "012345".to_owned(),
             diagnostics,
             ratchet_summary: None,
-            evidence_summary: None,
         };
         let rendered = render_verdict(&verdict, OutputFormat::Compact, Some(10));
         assert_eq!(rendered.matches("Why:").count(), 10);
@@ -328,7 +322,6 @@ mod tests {
             tree_hash: "000".to_owned(),
             diagnostics: vec![],
             ratchet_summary: None,
-            evidence_summary: None,
         };
         let pass = render_verdict(&empty, OutputFormat::Compact, Some(10));
         assert!(pass.starts_with("PASS "));
@@ -336,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn json_renderer_emits_schema_v1_and_sarif_emits_version_2_1_0() {
+    fn json_renderer_emits_schema_v2_and_sarif_emits_version_2_1_0() {
         let mut d1 = sample_diag("RMD-WVR-001", "src/a.ts", 0, 0, "new waiver");
         d1.end_line = Some(2);
         d1.end_col = Some(10);
@@ -347,20 +340,19 @@ mod tests {
             tree_hash: "deadbeef".to_owned(),
             diagnostics: vec![d1, d2],
             ratchet_summary: Some(serde_json::json!({ "tightened": 0 })),
-            evidence_summary: Some(serde_json::json!({ "fresh": true })),
         };
         let json_str = render_verdict(&verdict, OutputFormat::Json, Some(1));
         let json: serde_json::Value = match serde_json::from_str(&json_str) {
             Ok(v) => v,
             Err(err) => panic!("invalid json output: {err}"),
         };
-        assert_eq!(json["schema_version"], 1);
+        assert_eq!(json["schema_version"], 2);
         assert_eq!(json["status"], "fail");
         assert_eq!(json["exit_code"], 2);
         assert_eq!(json["issue_count"], 2);
         assert_eq!(json["diagnostics"].as_array().map(Vec::len), Some(2));
         assert_eq!(json["ratchet_summary"]["tightened"], 0);
-        assert_eq!(json["evidence_summary"]["fresh"], true);
+        assert!(json.get("evidence_summary").is_none());
 
         let sarif_str = render_verdict(&verdict, OutputFormat::Sarif, Some(1));
         let sarif: serde_json::Value = match serde_json::from_str(&sarif_str) {

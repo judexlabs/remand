@@ -1,12 +1,16 @@
 use super::*;
 
 #[test]
-fn default_config_matches_spec_v1_values() {
+fn default_config_matches_spec_v2_values() {
     let cfg = RemandConfig::default();
-    assert_eq!(cfg.version, 1);
-    assert_eq!(cfg.gate.default_mode, Mode::Human);
+    assert_eq!(cfg.version, 2);
+    assert_eq!(cfg.gate.default_mode, Mode::Agent);
     assert_eq!(cfg.gate.max_issues, 10);
     assert!(cfg.gate.fail_on_missing_tool);
+    assert!(cfg.tools.auto_install);
+    assert_eq!(cfg.tools.cache_dir, "");
+    assert_eq!(cfg.tools.npm_client, NpmClient::Auto);
+    assert!(cfg.tools.versions.is_empty());
     assert_eq!(
         cfg.ignore.paths,
         vec!["tests/adversarial/**", "fixtures/**"]
@@ -16,22 +20,14 @@ fn default_config_matches_spec_v1_values() {
         cfg.diff.lock_configs,
         vec![
             "remand.toml",
-            ".oxlintrc*",
-            "eslint.config.*",
-            "vite.config.*",
-            "vitest.config.*",
             "tsconfig*.json",
             "Cargo.toml",
             "pyproject.toml",
-            "ruff.toml",
-            ".golangci.yml",
+            "go.mod",
             ".github/workflows/*",
         ]
     );
     assert!(cfg.diff.allow_ratchet_shrink_in_agent_mode);
-    assert!(!cfg.evidence.require_receipt);
-    assert_eq!(cfg.evidence.receipt_path, ".remand/receipt.json");
-    assert_eq!(cfg.evidence.max_skipped_tests, 0);
     assert_eq!(cfg.guards.contract_comments, CommentScope::Diff);
     assert_eq!(
         cfg.guards.allowed_comment_prefixes,
@@ -39,12 +35,34 @@ fn default_config_matches_spec_v1_values() {
     );
     assert_eq!(cfg.guards.max_file_lines, 500);
     assert_eq!(cfg.guards.max_files_per_dir, 20);
-    assert_eq!(cfg.adapters.ts.enabled, Toggle::Auto);
-    assert_eq!(cfg.adapters.ts.runner, "auto");
-    assert_eq!(cfg.adapters.rust.enabled, Toggle::Auto);
-    assert_eq!(cfg.adapters.python.enabled, Toggle::Auto);
-    assert_eq!(cfg.adapters.go.enabled, Toggle::Auto);
-    assert!(!cfg.adapters.go.allow_go_vet_fallback);
+    assert_eq!(cfg.languages.ts.enabled, Toggle::Auto);
+    assert_eq!(cfg.languages.ts.preset, TsPreset::Strict);
+    assert_eq!(cfg.languages.ts.type_aware, Toggle::Auto);
+    assert_eq!(cfg.languages.ts.type_check, Toggle::Auto);
+    assert!(cfg.languages.ts.fmt);
+    assert!(!cfg.languages.ts.fmt_web_assets);
+    assert!(cfg.languages.ts.fmt_options.single_quote);
+    assert!(cfg.languages.ts.fmt_options.semi);
+    assert_eq!(cfg.languages.ts.fmt_options.print_width, 100);
+    assert_eq!(cfg.languages.ts.fmt_options.tab_width, 2);
+    assert_eq!(cfg.languages.ts.fmt_options.trailing_comma, "all");
+    assert!(cfg.languages.ts.fmt_options.sort_package_json);
+    assert!(cfg.languages.ts.rules.is_empty());
+    assert!(cfg.languages.ts.overrides.is_empty());
+    assert_eq!(cfg.languages.rust.enabled, Toggle::Auto);
+    assert!(cfg.languages.rust.fmt);
+    assert_eq!(cfg.languages.python.enabled, Toggle::Auto);
+    assert!(cfg.languages.python.fmt);
+    assert_eq!(
+        cfg.languages.python.select,
+        vec!["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
+    );
+    assert!(cfg.languages.python.ignore.is_empty());
+    assert_eq!(cfg.languages.python.line_length, None);
+    assert_eq!(cfg.languages.go.enabled, Toggle::Auto);
+    assert!(cfg.languages.go.fmt);
+    assert!(!cfg.languages.go.allow_go_vet_fallback);
+    assert!(cfg.languages.custom.is_empty());
 }
 
 #[test]
@@ -64,7 +82,24 @@ fn mode_resolution_honors_explicit_then_ci_then_config() {
 }
 
 #[test]
-fn rejects_unsupported_config_version() {
+fn rejects_v1_with_migration_error_and_unsupported_version() {
+    let v1_err = parse_config("version = 1\n", Path::new("remand.toml"));
+    match v1_err {
+        Err(ConfigError::MigrationRequired { found: 1 }) => {
+            let msg = ConfigError::MigrationRequired { found: 1 }.to_string();
+            assert!(msg.contains("[evidence]"), "got: {msg}");
+            assert!(msg.contains("[languages.*]"), "got: {msg}");
+        }
+        other => panic!("expected MigrationRequired {{ found: 1 }}, got {other:?}"),
+    }
+
+    let v1_with_sections =
+        "version = 1\n[evidence]\nrequire_receipt = true\n[adapters.ts]\nrunner = \"oxlint\"\n";
+    assert!(matches!(
+        parse_config(v1_with_sections, Path::new("remand.toml")),
+        Err(ConfigError::MigrationRequired { found: 1 })
+    ));
+
     let dir = match tempfile::tempdir() {
         Ok(d) => d,
         Err(err) => panic!("failed to create tempdir: {err}"),
@@ -93,23 +128,80 @@ fn missing_config_file_returns_defaults() {
 }
 
 #[test]
-fn parses_toggle_variants_ratchets_and_rejects_invalid_values() {
+fn parses_full_v2_config_with_tools_ts_overrides_and_custom_language() {
     let raw = r#"
-version = 1
+version = 2
 
-[adapters.ts]
+[tools]
+auto_install = false
+cache_dir = ".custom-tools"
+npm_client = "pnpm"
+
+[tools.versions]
+oxlint = "1.98.0"
+ruff = "0.14.0"
+
+[languages.ts]
 enabled = true
-runner = "oxlint"
+preset = "all"
+type_aware = true
+type_check = false
+fmt = false
+fmt_web_assets = true
 
-[adapters.rust]
+[languages.ts.fmt_options]
+single_quote = false
+semi = false
+print_width = 120
+tab_width = 4
+trailing_comma = "none"
+sort_package_json = false
+
+[languages.ts.rules]
+"no-console" = "error"
+
+[[languages.ts.overrides]]
+files = ["packages/remand-lint/src/index.ts"]
+rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
+
+[languages.rust]
 enabled = "auto"
+fmt = false
 
-[adapters.python]
+[languages.python]
 enabled = false
+select = ["E", "F"]
+ignore = ["E501"]
+line_length = 88
 
-[adapters.go]
+[languages.go]
 enabled = true
 allow_go_vet_fallback = true
+
+[languages.sql]
+enabled = "auto"
+extensions = [".sql"]
+manifests = []
+entropy = true
+expand_files = true
+
+[languages.sql.tool]
+provider = "system"
+bin = "sqlfluff"
+
+[languages.sql.lint]
+command = ["{bin}", "lint", "--format", "json", "{files}"]
+fix_command = ["{bin}", "fix", "{files}"]
+format = "regex"
+regex = "(?P<file>[^:]+):(?P<line>\\d+):(?P<col>\\d+):\\s*(?P<message>.+)"
+why = "Keep SQL style consistent."
+fix = "Run sqlfluff fix."
+do_not = "Disable sqlfluff rules inline."
+
+[languages.sql.fmt]
+command = ["{bin}", "format", "{files}"]
+check_command = ["{bin}", "format", "--check", "{files}"]
+check_format = "list_files"
 
 [ratchet.max_file_lines]
 "src/legacy/parser.ts" = 640
@@ -122,14 +214,61 @@ allow_go_vet_fallback = true
 "#;
     let cfg = match parse_config(raw, Path::new("remand.toml")) {
         Ok(c) => c,
-        Err(err) => panic!("expected valid config: {err}"),
+        Err(err) => panic!("expected valid v2 config: {err}"),
     };
-    assert_eq!(cfg.adapters.ts.enabled, Toggle::Enabled);
-    assert_eq!(cfg.adapters.ts.runner, "oxlint");
-    assert_eq!(cfg.adapters.rust.enabled, Toggle::Auto);
-    assert_eq!(cfg.adapters.python.enabled, Toggle::Disabled);
-    assert_eq!(cfg.adapters.go.enabled, Toggle::Enabled);
-    assert!(cfg.adapters.go.allow_go_vet_fallback);
+    assert!(!cfg.tools.auto_install);
+    assert_eq!(cfg.tools.cache_dir, ".custom-tools");
+    assert_eq!(cfg.tools.npm_client, NpmClient::Pnpm);
+    assert_eq!(
+        cfg.tools.versions.get("oxlint").map(String::as_str),
+        Some("1.98.0")
+    );
+    assert_eq!(cfg.languages.ts.enabled, Toggle::Enabled);
+    assert_eq!(cfg.languages.ts.preset, TsPreset::All);
+    assert_eq!(cfg.languages.ts.type_aware, Toggle::Enabled);
+    assert_eq!(cfg.languages.ts.type_check, Toggle::Disabled);
+    assert!(!cfg.languages.ts.fmt);
+    assert!(cfg.languages.ts.fmt_web_assets);
+    assert_eq!(cfg.languages.ts.fmt_options.print_width, 120);
+    assert_eq!(cfg.languages.ts.overrides.len(), 1);
+    assert_eq!(
+        cfg.languages.ts.overrides[0].files,
+        vec!["packages/remand-lint/src/index.ts"]
+    );
+    assert!(
+        cfg.languages.ts.overrides[0]
+            .rules
+            .get("remand-lint/max-exports-per-module")
+            .and_then(toml::Value::as_array)
+            .is_some_and(|arr| arr.len() == 2)
+    );
+    assert_eq!(cfg.languages.rust.enabled, Toggle::Auto);
+    assert!(!cfg.languages.rust.fmt);
+    assert_eq!(cfg.languages.python.enabled, Toggle::Disabled);
+    assert_eq!(cfg.languages.python.line_length, Some(88));
+    assert_eq!(cfg.languages.go.enabled, Toggle::Enabled);
+    assert!(cfg.languages.go.allow_go_vet_fallback);
+
+    let sql = match cfg.languages.custom.get("sql") {
+        Some(lang) => lang,
+        None => panic!("expected custom sql language"),
+    };
+    assert!(sql.entropy);
+    assert!(sql.expand_files);
+    assert_eq!(sql.extensions, vec![".sql"]);
+    assert_eq!(
+        sql.tool.as_ref().map(|t| t.provider),
+        Some(CustomToolProvider::System)
+    );
+    assert_eq!(
+        sql.lint.as_ref().map(|l| l.format),
+        Some(CustomLintFormat::Regex)
+    );
+    assert_eq!(
+        sql.fmt.as_ref().map(|f| f.check_format),
+        Some(CustomFmtCheckFormat::ListFiles)
+    );
+
     assert_eq!(
         cfg.ratchet.max_file_lines.get("src/legacy/parser.ts"),
         Some(&640)
@@ -146,26 +285,155 @@ allow_go_vet_fallback = true
         Err(err) => panic!("failed to reparse serialized config: {err}"),
     };
     assert_eq!(reparsed, cfg);
+}
 
-    let bad_toggle = "[adapters.rust]\nenabled = \"maybe\"\n";
-    assert!(matches!(
-        parse_config(bad_toggle, Path::new("remand.toml")),
-        Err(ConfigError::Parse { .. })
-    ));
+#[test]
+fn validates_custom_languages_and_tools() {
+    let cases = [
+        (
+            "binary tool missing sha256",
+            r#"
+version = 2
+[languages.sql]
+extensions = [".sql"]
+[languages.sql.tool]
+provider = "binary"
+version = "1.0.0"
+url = "https://example.com/tool.tar.gz"
+archive = "tar.gz"
+bin = "sqlfluff"
+"#,
+        ),
+        (
+            "binary tool short sha256",
+            r#"
+version = 2
+[languages.sql]
+extensions = [".sql"]
+[languages.sql.tool]
+provider = "binary"
+version = "1.0.0"
+url = "https://example.com/tool.tar.gz"
+sha256 = "deadbeef"
+archive = "tar.gz"
+bin = "sqlfluff"
+"#,
+        ),
+        (
+            "npm tool with caret range",
+            r#"
+version = 2
+[languages.css]
+extensions = [".css"]
+[languages.css.tool]
+provider = "npm"
+version = "^1.0.0"
+packages = { "stylelint" = "16.0.0" }
+bin = "stylelint"
+"#,
+        ),
+        (
+            "npm package with caret range",
+            r#"
+version = 2
+[languages.css]
+extensions = [".css"]
+[languages.css.tool]
+provider = "npm"
+version = "16.0.0"
+packages = { "stylelint" = "^16.0.0" }
+bin = "stylelint"
+"#,
+        ),
+        (
+            "empty extensions and manifests",
+            r#"
+version = 2
+[languages.sql]
+extensions = []
+manifests = []
+"#,
+        ),
+        (
+            "regex lint missing file capture",
+            r#"
+version = 2
+[languages.sql]
+extensions = [".sql"]
+[languages.sql.lint]
+command = ["sqlfluff", "lint", "{files}"]
+format = "regex"
+regex = "(?P<message>.+)"
+"#,
+        ),
+        (
+            "regex lint missing message capture",
+            r#"
+version = 2
+[languages.sql]
+extensions = [".sql"]
+[languages.sql.lint]
+command = ["sqlfluff", "lint", "{files}"]
+format = "regex"
+regex = "(?P<file>[^:]+):\\d+"
+"#,
+        ),
+        (
+            "regex lint invalid syntax",
+            r#"
+version = 2
+[languages.sql]
+extensions = [".sql"]
+[languages.sql.lint]
+command = ["sqlfluff", "lint", "{files}"]
+format = "regex"
+regex = "(?P<file>[unclosed)(?P<message>.+)"
+"#,
+        ),
+        (
+            "tools.versions with range",
+            r#"
+version = 2
+[tools.versions]
+oxlint = "~1.98.0"
+"#,
+        ),
+    ];
 
-    let bad_runner = "[adapters.ts]\nrunner = \"biome\"\n";
-    assert!(matches!(
-        parse_config(bad_runner, Path::new("remand.toml")),
-        Err(ConfigError::InvalidTsRunner { found }) if found == "biome"
-    ));
+    for (label, raw) in cases {
+        assert!(
+            matches!(
+                parse_config(raw, Path::new("remand.toml")),
+                Err(ConfigError::Validation { .. })
+            ),
+            "expected Validation error for `{label}`, got {:?}",
+            parse_config(raw, Path::new("remand.toml"))
+        );
+    }
+
+    let valid_binary = r#"
+version = 2
+[languages.sql]
+extensions = [".sql"]
+[languages.sql.tool]
+provider = "binary"
+version = "1.0.0"
+url = "https://example.com/tool.tar.gz"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF"
+archive = "tar.gz"
+bin = "sqlfluff"
+"#;
+    assert!(parse_config(valid_binary, Path::new("remand.toml")).is_ok());
 }
 
 #[test]
 fn rejects_unknown_sections_fields_and_ratchet_tables() {
     let cases = [
         "[gards]\nmax_file_lines = 800\n",
-        "[evidence]\nrequire_reciept = true\n",
-        "[adapters.go]\nallow_go_vet_fallbak = true\n",
+        "[evidence]\nrequire_receipt = true\n",
+        "[languages.rust]\nenabled = \"maybe\"\n",
+        "[languages.go]\nallow_go_vet_fallbak = true\n",
+        "[ratchet.skipped_tests]\n\"crates/app\" = 1\n",
         "[ratchet.unknown_table]\n\"src/a.ts\" = 1\n",
     ];
     for raw in cases {

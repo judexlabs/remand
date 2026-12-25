@@ -87,7 +87,6 @@ pub struct Verdict {
     pub tree_hash: String,
     pub diagnostics: Vec<Diagnostic>,
     pub ratchet_summary: Option<serde_json::Value>,
-    pub evidence_summary: Option<serde_json::Value>,
 }
 
 impl Verdict {

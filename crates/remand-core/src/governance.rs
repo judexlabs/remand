@@ -297,15 +297,15 @@ mod tests {
     }
 
     #[test]
-    fn config_lock_blocks_vite_and_cargo_in_agent_mode_but_allows_in_human_and_ci() {
+    fn config_lock_blocks_tsconfig_and_cargo_in_agent_mode_but_allows_in_human_and_ci() {
         let config = RemandConfig::default();
         let diff = snapshot_with(vec![
-            modified("apps/web/vite.config.ts", Some("a"), Some("b")),
+            modified("apps/web/tsconfig.json", Some("a"), Some("b")),
             modified("Cargo.toml", Some("a"), Some("b")),
             ChangedFile {
-                path: "vitest.config.bak".to_owned(),
+                path: "pyproject.toml.bak".to_owned(),
                 kind: FileChangeKind::Renamed {
-                    from: "vitest.config.ts".to_owned(),
+                    from: "pyproject.toml".to_owned(),
                 },
                 added_lines: BTreeSet::new(),
                 removed_lines: BTreeSet::new(),
@@ -330,7 +330,7 @@ mod tests {
     fn config_lock_allows_strictly_decreasing_ratchet_in_remand_toml_in_agent_mode() {
         let config = RemandConfig::default();
         let base = r#"
-version = 1
+version = 2
 
 [gate]
 fail_on_missing_tool = true
@@ -340,7 +340,7 @@ fail_on_missing_tool = true
 "src/b.ts" = 540
 "#;
         let lowered_and_deleted = r#"
-version = 1
+version = 2
 
 [gate]
 fail_on_missing_tool = true
@@ -356,7 +356,7 @@ fail_on_missing_tool = true
         assert!(check_config_lock(&config, Mode::Agent, &diff).is_empty());
 
         let deleted_all_ratchets = r#"
-version = 1
+version = 2
 
 [gate]
 fail_on_missing_tool = true
@@ -379,7 +379,7 @@ fail_on_missing_tool = true
     fn config_lock_blocks_sneaky_remand_toml_tampering_alongside_ratchet_shrink() {
         let config = RemandConfig::default();
         let base = r#"
-version = 1
+version = 2
 
 [gate]
 fail_on_missing_tool = true
@@ -394,27 +394,27 @@ lock_configs = ["remand.toml", "Cargo.toml"]
         let cases = [
             (
                 "flips fail_on_missing_tool",
-                "version = 1\n[gate]\nfail_on_missing_tool = false\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n",
+                "version = 2\n[gate]\nfail_on_missing_tool = false\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n",
             ),
             (
                 "raises sibling ratchet",
-                "version = 1\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 541\n",
+                "version = 2\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 541\n",
             ),
             (
                 "edits lock_configs",
-                "version = 1\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n",
+                "version = 2\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n",
             ),
             (
                 "adds new ratchet key",
-                "version = 1\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n\"src/new.ts\" = 520\n",
+                "version = 2\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n\"src/new.ts\" = 520\n",
             ),
             (
                 "adds new ratchet table",
-                "version = 1\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n[ratchet.ts_any]\n\"src/a.ts\" = 1\n",
+                "version = 2\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550\n\"src/b.ts\" = 540\n[ratchet.ts_any]\n\"src/a.ts\" = 1\n",
             ),
             (
                 "changes ratchet value type",
-                "version = 1\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550.0\n\"src/b.ts\" = 540\n",
+                "version = 2\n[gate]\nfail_on_missing_tool = true\n[diff]\nlock_configs = [\"remand.toml\", \"Cargo.toml\"]\n[ratchet.max_file_lines]\n\"src/a.ts\" = 550.0\n\"src/b.ts\" = 540\n",
             ),
             ("malformed current toml", "version = [unclosed"),
         ];

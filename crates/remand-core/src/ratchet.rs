@@ -18,7 +18,6 @@ const TABLE_MAX_FILES_PER_DIR: &str = "max_files_per_dir";
 const TABLE_LEGACY_WAIVERS: &str = "legacy_waivers";
 const TABLE_RUST_UNWRAP: &str = "rust_unwrap";
 const TABLE_TS_ANY: &str = "ts_any";
-const TABLE_SKIPPED_TESTS: &str = "skipped_tests";
 
 const ALL_TABLES: &[&str] = &[
     TABLE_MAX_FILE_LINES,
@@ -26,7 +25,6 @@ const ALL_TABLES: &[&str] = &[
     TABLE_LEGACY_WAIVERS,
     TABLE_RUST_UNWRAP,
     TABLE_TS_ANY,
-    TABLE_SKIPPED_TESTS,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +91,8 @@ pub fn evaluate_entropy_and_ratchets(
         }
     }
 
-    let mut observed = scan_entropy_counts(repo_root, &config.ignore.paths)?;
+    let extra_extensions = entropy_extra_extensions(config);
+    let mut observed = scan_entropy_counts(repo_root, &config.ignore.paths, &extra_extensions)?;
     for (table, entries) in extra_counts {
         let target = observed.entry(table.clone()).or_default();
         for (key, value) in entries {
@@ -108,8 +107,10 @@ pub fn evaluate_entropy_and_ratchets(
         let Some(counts) = observed.get(table) else {
             continue;
         };
+        let Some(baselines) = baseline_map(config, table) else {
+            continue;
+        };
         let limit = default_limit(config, table);
-        let baselines = baseline_map(config, table);
 
         let mut keys: BTreeSet<&str> = BTreeSet::new();
         keys.extend(counts.keys().map(String::as_str));
@@ -356,22 +357,37 @@ fn evaluate_metric(
     Diagnostic::from_catalog(rule_id, key, 1, 1, summary)
 }
 
+pub fn entropy_extra_extensions(config: &RemandConfig) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for lang in config.languages.custom.values() {
+        if !lang.entropy {
+            continue;
+        }
+        for ext in &lang.extensions {
+            let normalized = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+            if !normalized.is_empty() {
+                set.insert(normalized);
+            }
+        }
+    }
+    set.into_iter().collect()
+}
+
 fn default_limit(config: &RemandConfig, table: &str) -> usize {
     match table {
         TABLE_MAX_FILE_LINES => config.guards.max_file_lines,
         TABLE_MAX_FILES_PER_DIR => config.guards.max_files_per_dir,
-        TABLE_SKIPPED_TESTS => config.evidence.max_skipped_tests,
         _ => 0,
     }
 }
 
-fn baseline_map<'a>(config: &'a RemandConfig, table: &str) -> &'a BTreeMap<String, usize> {
+fn baseline_map<'a>(config: &'a RemandConfig, table: &str) -> Option<&'a BTreeMap<String, usize>> {
     match table {
-        TABLE_MAX_FILE_LINES => &config.ratchet.max_file_lines,
-        TABLE_MAX_FILES_PER_DIR => &config.ratchet.max_files_per_dir,
-        TABLE_LEGACY_WAIVERS => &config.ratchet.legacy_waivers,
-        TABLE_RUST_UNWRAP => &config.ratchet.rust_unwrap,
-        TABLE_TS_ANY => &config.ratchet.ts_any,
-        _ => &config.ratchet.skipped_tests,
+        TABLE_MAX_FILE_LINES => Some(&config.ratchet.max_file_lines),
+        TABLE_MAX_FILES_PER_DIR => Some(&config.ratchet.max_files_per_dir),
+        TABLE_LEGACY_WAIVERS => Some(&config.ratchet.legacy_waivers),
+        TABLE_RUST_UNWRAP => Some(&config.ratchet.rust_unwrap),
+        TABLE_TS_ANY => Some(&config.ratchet.ts_any),
+        _ => None,
     }
 }

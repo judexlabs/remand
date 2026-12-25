@@ -116,7 +116,16 @@ mod tests {
     #[test]
     fn builtin_catalog_loads_all_rules_with_valid_metadata_and_supersedes() {
         let catalog = RuleCatalog::builtin();
-        assert!(catalog.all().len() >= 35);
+        assert_eq!(catalog.all().len(), 31);
+        assert!(catalog.get("RMD-EVD-001").is_none());
+        assert!(catalog.get("RMD-EVD-002").is_none());
+        assert!(catalog.get("RMD-EVD-003").is_none());
+        assert!(catalog.get("RMD-EVD-004").is_none());
+        let env_rule = match catalog.get("RMD-ENV-001") {
+            Some(r) => r,
+            None => panic!("expected RMD-ENV-001"),
+        };
+        assert!(env_rule.fix.contains("remand tools sync"));
         assert_eq!(catalog.get("RMD-CFG-001").map(|r| r.waivable), Some(false));
         assert_eq!(catalog.get("RMD-WVR-001").map(|r| r.waivable), Some(true));
         assert_eq!(catalog.get("RMD-TST-001").map(|r| r.waivable), Some(false));

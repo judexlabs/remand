@@ -9,6 +9,7 @@ use super::{RatchetError, TABLE_MAX_FILE_LINES, TABLE_MAX_FILES_PER_DIR};
 pub(super) fn scan_entropy_counts(
     repo_root: &Path,
     ignore_globs: &[String],
+    extra_extensions: &[String],
 ) -> Result<BTreeMap<String, BTreeMap<String, usize>>, RatchetError> {
     let exclude_set = build_exclude_globset(ignore_globs)?;
     let mut walker = WalkBuilder::new(repo_root);
@@ -50,7 +51,9 @@ pub(super) fn scan_entropy_counts(
             continue;
         };
         let rel_norm = path_to_posix(rel);
-        if exclude_set.is_match(&rel_norm) || !is_source_file(&rel_norm) || is_test_file(&rel_norm)
+        if exclude_set.is_match(&rel_norm)
+            || !is_source_file(&rel_norm, extra_extensions)
+            || is_test_file(&rel_norm)
         {
             continue;
         }
@@ -104,15 +107,16 @@ fn build_exclude_globset(ignore_globs: &[String]) -> Result<GlobSet, RatchetErro
     })
 }
 
-fn is_source_file(rel_path: &str) -> bool {
+fn is_source_file(rel_path: &str, extra_extensions: &[String]) -> bool {
     let file_name = rel_path.rsplit('/').next().unwrap_or(rel_path);
     let Some((_, ext)) = file_name.rsplit_once('.') else {
         return false;
     };
+    let lower = ext.to_ascii_lowercase();
     matches!(
-        ext.to_ascii_lowercase().as_str(),
+        lower.as_str(),
         "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "rs" | "py" | "pyi" | "go"
-    )
+    ) || extra_extensions.iter().any(|e| e == &lower)
 }
 
 fn is_test_file(rel_path: &str) -> bool {

@@ -22,7 +22,7 @@ fn ratchet_emits_rmd_rat_001_on_growth_and_rmd_rat_002_lower_ratchet_on_shrink()
     write_lines(dir.path(), "src/grown.ts", 605);
 
     let initial_toml = r#"
-version = 1
+version = 2
 
 [ratchet.max_file_lines]
 "src/legacy.ts" = 600
@@ -207,7 +207,7 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
     assert_eq!(ent_002.len(), 1);
     assert_eq!(ent_002[0].file, "src");
 
-    let snapped = snapshot_ratchet_baselines("version = 1\n", &report)
+    let snapped = snapshot_ratchet_baselines("version = 2\n", &report)
         .unwrap_or_else(|err| panic!("snapshot: {err}"));
     let mut snapped_cfg = parse_config(&snapped, Path::new(CONFIG_FILE_NAME))
         .unwrap_or_else(|err| panic!("parse snapshot: {err}"));
@@ -225,18 +225,67 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
 }
 
 #[test]
+fn entropy_includes_custom_language_extensions_only_when_opted_in() {
+    let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("tempdir: {err}"));
+    write_lines(dir.path(), "db/schema.sql", 520);
+    write_lines(dir.path(), "src/app.ts", 10);
+
+    let without_entropy = r#"
+version = 2
+
+[languages.sql]
+extensions = [".sql"]
+entropy = false
+"#;
+    let cfg_off = parse_config(without_entropy, Path::new(CONFIG_FILE_NAME))
+        .unwrap_or_else(|err| panic!("parse cfg_off: {err}"));
+    let report_off = evaluate_entropy_and_ratchets(dir.path(), &cfg_off, &BTreeMap::new())
+        .unwrap_or_else(|err| panic!("evaluate off: {err}"));
+    assert!(
+        !report_off.metrics.iter().any(|m| m.key == "db/schema.sql"),
+        "expected db/schema.sql ignored when entropy = false"
+    );
+
+    let with_entropy = r#"
+version = 2
+
+[languages.sql]
+extensions = [".sql"]
+entropy = true
+"#;
+    let cfg_on = parse_config(with_entropy, Path::new(CONFIG_FILE_NAME))
+        .unwrap_or_else(|err| panic!("parse cfg_on: {err}"));
+    let report_on = evaluate_entropy_and_ratchets(dir.path(), &cfg_on, &BTreeMap::new())
+        .unwrap_or_else(|err| panic!("evaluate on: {err}"));
+    assert!(
+        report_on
+            .metrics
+            .iter()
+            .any(|m| m.table == "max_file_lines" && m.key == "db/schema.sql" && m.current == 520),
+        "expected db/schema.sql measured when entropy = true"
+    );
+    assert!(
+        report_on
+            .diagnostics
+            .iter()
+            .any(|d| d.rule_id == "RMD-ENT-001" && d.file == "db/schema.sql"),
+        "expected RMD-ENT-001 for db/schema.sql when entropy = true"
+    );
+}
+
+#[test]
 fn unobserved_ratchet_tables_are_not_flagged_or_deleted_on_sync() {
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("tempdir: {err}"));
     write_lines(dir.path(), "src/a.rs", 10);
 
     let initial_toml = r#"
-version = 1
+version = 2
 
 [ratchet.legacy_waivers]
 "src/legacy.ts" = 2
 
-[ratchet.skipped_tests]
-"crates/app" = 3
+[ratchet.rust_unwrap]
+"src/lib.rs" = 3
 "#;
     let cfg = parse_config(initial_toml, Path::new(CONFIG_FILE_NAME))
         .unwrap_or_else(|err| panic!("parse_config: {err}"));
@@ -245,14 +294,14 @@ version = 1
         .unwrap_or_else(|err| panic!("evaluate: {err}"));
     assert!(
         report.diagnostics.is_empty(),
-        "unobserved legacy_waivers/skipped_tests must not emit diagnostics, got {:?}",
+        "unobserved legacy_waivers/rust_unwrap must not emit diagnostics, got {:?}",
         report.diagnostics
     );
     assert!(
         !report
             .metrics
             .iter()
-            .any(|m| m.table == "legacy_waivers" || m.table == "skipped_tests")
+            .any(|m| m.table == "legacy_waivers" || m.table == "rust_unwrap")
     );
 
     let (synced_toml, lowered) =
@@ -266,7 +315,7 @@ version = 1
         synced_cfg.ratchet.legacy_waivers.get("src/legacy.ts"),
         Some(&2)
     );
-    assert_eq!(synced_cfg.ratchet.skipped_tests.get("crates/app"), Some(&3));
+    assert_eq!(synced_cfg.ratchet.rust_unwrap.get("src/lib.rs"), Some(&3));
 
     let mut observed = BTreeMap::new();
     observed.insert(
@@ -274,8 +323,8 @@ version = 1
         BTreeMap::from([("src/legacy.ts".to_owned(), 1)]),
     );
     observed.insert(
-        "skipped_tests".to_owned(),
-        BTreeMap::from([("crates/app".to_owned(), 1)]),
+        "rust_unwrap".to_owned(),
+        BTreeMap::from([("src/lib.rs".to_owned(), 1)]),
     );
     let observed_report = evaluate_entropy_and_ratchets(dir.path(), &cfg, &observed)
         .unwrap_or_else(|err| panic!("evaluate observed: {err}"));

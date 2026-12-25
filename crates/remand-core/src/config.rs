@@ -1,3 +1,6 @@
+#[path = "config_languages.rs"]
+mod languages;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::ErrorKind;
@@ -6,16 +9,16 @@ use std::path::{Path, PathBuf};
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 
-pub const CONFIG_FILE_NAME: &str = "remand.toml";
-pub const CONFIG_VERSION: u32 = 1;
+pub use self::languages::*;
 
-const VALID_TS_RUNNERS: &[&str] = &["auto", "vp", "oxlint", "eslint"];
+pub const CONFIG_FILE_NAME: &str = "remand.toml";
+pub const CONFIG_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
-    Agent,
     #[default]
+    Agent,
     Human,
     Ci,
 }
@@ -113,7 +116,17 @@ impl<'de> Deserialize<'de> for Toggle {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NpmClient {
+    #[default]
+    Auto,
+    Npm,
+    Pnpm,
+    Bun,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemandConfig {
     #[serde(default = "default_version")]
@@ -121,15 +134,15 @@ pub struct RemandConfig {
     #[serde(default)]
     pub gate: GateConfig,
     #[serde(default)]
+    pub tools: ToolsConfig,
+    #[serde(default)]
     pub ignore: IgnoreConfig,
     #[serde(default)]
     pub diff: DiffConfig,
     #[serde(default)]
-    pub evidence: EvidenceConfig,
-    #[serde(default)]
     pub guards: GuardsConfig,
     #[serde(default)]
-    pub adapters: AdaptersConfig,
+    pub languages: LanguagesConfig,
     #[serde(default)]
     pub ratchet: RatchetConfig,
 }
@@ -139,11 +152,11 @@ impl Default for RemandConfig {
         Self {
             version: default_version(),
             gate: GateConfig::default(),
+            tools: ToolsConfig::default(),
             ignore: IgnoreConfig::default(),
             diff: DiffConfig::default(),
-            evidence: EvidenceConfig::default(),
             guards: GuardsConfig::default(),
-            adapters: AdaptersConfig::default(),
+            languages: LanguagesConfig::default(),
             ratchet: RatchetConfig::default(),
         }
     }
@@ -163,9 +176,33 @@ pub struct GateConfig {
 impl Default for GateConfig {
     fn default() -> Self {
         Self {
-            default_mode: Mode::Human,
+            default_mode: Mode::Agent,
             max_issues: default_max_issues(),
             fail_on_missing_tool: default_true(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsConfig {
+    #[serde(default = "default_true")]
+    pub auto_install: bool,
+    #[serde(default)]
+    pub cache_dir: String,
+    #[serde(default)]
+    pub npm_client: NpmClient,
+    #[serde(default)]
+    pub versions: BTreeMap<String, String>,
+}
+
+impl Default for ToolsConfig {
+    fn default() -> Self {
+        Self {
+            auto_install: default_true(),
+            cache_dir: String::new(),
+            npm_client: NpmClient::Auto,
+            versions: BTreeMap::new(),
         }
     }
 }
@@ -208,27 +245,6 @@ impl Default for DiffConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EvidenceConfig {
-    #[serde(default)]
-    pub require_receipt: bool,
-    #[serde(default = "default_receipt_path")]
-    pub receipt_path: String,
-    #[serde(default)]
-    pub max_skipped_tests: usize,
-}
-
-impl Default for EvidenceConfig {
-    fn default() -> Self {
-        Self {
-            require_receipt: false,
-            receipt_path: default_receipt_path(),
-            max_skipped_tests: 0,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct GuardsConfig {
     #[serde(default)]
     pub contract_comments: CommentScope,
@@ -253,53 +269,6 @@ impl Default for GuardsConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AdaptersConfig {
-    #[serde(default)]
-    pub ts: TsAdapterConfig,
-    #[serde(default)]
-    pub rust: AdapterToggleConfig,
-    #[serde(default)]
-    pub python: AdapterToggleConfig,
-    #[serde(default)]
-    pub go: GoAdapterConfig,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AdapterToggleConfig {
-    #[serde(default)]
-    pub enabled: Toggle,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TsAdapterConfig {
-    #[serde(default)]
-    pub enabled: Toggle,
-    #[serde(default = "default_ts_runner")]
-    pub runner: String,
-}
-
-impl Default for TsAdapterConfig {
-    fn default() -> Self {
-        Self {
-            enabled: Toggle::Auto,
-            runner: default_ts_runner(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GoAdapterConfig {
-    #[serde(default)]
-    pub enabled: Toggle,
-    #[serde(default)]
-    pub allow_go_vet_fallback: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct RatchetConfig {
     #[serde(default)]
     pub max_file_lines: BTreeMap<String, usize>,
@@ -311,8 +280,6 @@ pub struct RatchetConfig {
     pub rust_unwrap: BTreeMap<String, usize>,
     #[serde(default)]
     pub ts_any: BTreeMap<String, usize>,
-    #[serde(default)]
-    pub skipped_tests: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -329,12 +296,19 @@ pub enum ConfigError {
         #[source]
         source: toml::de::Error,
     },
+    #[error(
+        "remand.toml version {found} requires migration to version {CONFIG_VERSION}: remove `[evidence]`, rename `[adapters.*]` to `[languages.*]`, or re-run `remand init`"
+    )]
+    MigrationRequired { found: u32 },
     #[error("unsupported remand.toml version {found}; expected {CONFIG_VERSION}")]
     UnsupportedVersion { found: u32 },
-    #[error(
-        "invalid adapters.ts.runner `{found}`; expected \"auto\", \"vp\", \"oxlint\", or \"eslint\""
-    )]
-    InvalidTsRunner { found: String },
+    #[error("invalid remand.toml configuration: {message}")]
+    Validation { message: String },
+}
+
+#[derive(Deserialize)]
+struct VersionProbe {
+    version: Option<u32>,
 }
 
 pub fn load_config(repo_root: &Path) -> Result<RemandConfig, ConfigError> {
@@ -348,6 +322,17 @@ pub fn load_config(repo_root: &Path) -> Result<RemandConfig, ConfigError> {
 }
 
 pub fn parse_config(raw: &str, path: &Path) -> Result<RemandConfig, ConfigError> {
+    if let Ok(probe) = toml::from_str::<VersionProbe>(raw)
+        && let Some(found) = probe.version
+    {
+        if found == 1 {
+            return Err(ConfigError::MigrationRequired { found });
+        }
+        if found != CONFIG_VERSION {
+            return Err(ConfigError::UnsupportedVersion { found });
+        }
+    }
+
     let config: RemandConfig = toml::from_str(raw).map_err(|source| ConfigError::Parse {
         path: path.to_path_buf(),
         source,
@@ -357,12 +342,22 @@ pub fn parse_config(raw: &str, path: &Path) -> Result<RemandConfig, ConfigError>
             found: config.version,
         });
     }
-    if !VALID_TS_RUNNERS.contains(&config.adapters.ts.runner.as_str()) {
-        return Err(ConfigError::InvalidTsRunner {
-            found: config.adapters.ts.runner,
-        });
-    }
+    validate_tools_config(&config.tools)?;
+    validate_languages_config(&config.languages)?;
     Ok(config)
+}
+
+fn validate_tools_config(tools: &ToolsConfig) -> Result<(), ConfigError> {
+    for (name, version) in &tools.versions {
+        if name.trim().is_empty() || !is_exact_semver(version) {
+            return Err(ConfigError::Validation {
+                message: format!(
+                    "tools.versions[\"{name}\"] = `{version}` must use a non-empty name and exact semver version"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn default_version() -> u32 {
@@ -388,24 +383,15 @@ fn default_diff_base() -> String {
 fn default_lock_configs() -> Vec<String> {
     [
         "remand.toml",
-        ".oxlintrc*",
-        "eslint.config.*",
-        "vite.config.*",
-        "vitest.config.*",
         "tsconfig*.json",
         "Cargo.toml",
         "pyproject.toml",
-        "ruff.toml",
-        ".golangci.yml",
+        "go.mod",
         ".github/workflows/*",
     ]
     .into_iter()
     .map(str::to_owned)
     .collect()
-}
-
-fn default_receipt_path() -> String {
-    ".remand/receipt.json".to_owned()
 }
 
 fn default_allowed_comment_prefixes() -> Vec<String> {
@@ -421,10 +407,6 @@ fn default_max_file_lines() -> usize {
 
 fn default_max_files_per_dir() -> usize {
     20
-}
-
-fn default_ts_runner() -> String {
-    "auto".to_owned()
 }
 
 #[cfg(test)]
