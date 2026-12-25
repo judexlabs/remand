@@ -13,7 +13,7 @@ pub use crate::custom_parse::{
 use crate::process::{
     AdapterDiagnosticInput, ChangedScope, CommandOutput, CommandRunner, CommandSpec,
     SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack, chunk_paths_for_argv,
-    format_diagnostic, normalize_diag_path, tool_crash_diagnostic, truncate_snippet,
+    format_diagnostic, normalize_diag_path, path_to_posix, tool_crash_diagnostic, truncate_snippet,
 };
 use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner};
 use crate::{
@@ -348,20 +348,26 @@ fn resolve_targets(
     opts: &AdapterRunOptions<'_>,
     config: &RemandConfig,
 ) -> Option<Vec<String>> {
-    let normalized_exts: Vec<String> = lang_cfg
+    let exts: Vec<String> = lang_cfg
         .extensions
         .iter()
-        .filter(|ext| !ext.is_empty())
-        .map(|ext| {
-            if ext.starts_with('.') {
-                ext.clone()
+        .filter(|e| !e.is_empty())
+        .map(|e| {
+            if e.starts_with('.') {
+                e.clone()
             } else {
-                format!(".{ext}")
+                format!(".{e}")
             }
         })
         .collect();
-    let ext_refs: Vec<&str> = normalized_exts.iter().map(String::as_str).collect();
-
+    let ext_refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+    if ext_refs.is_empty() && !lang_cfg.manifests.is_empty() {
+        return match opts.changed_files {
+            None => Some(vec![".".to_owned()]),
+            Some(files) => has_changed_manifest_in_scope(stack, files, &lang_cfg.manifests)
+                .then(|| vec![".".to_owned()]),
+        };
+    }
     match changed_scope_for_stack(stack, opts.changed_files, &ext_refs) {
         ChangedScope::Skip => None,
         ChangedScope::Files(list) => {
@@ -369,16 +375,40 @@ fn resolve_targets(
             let filtered = filter_non_ignored_targets(list, stack, opts.repo_root, &ignore_set);
             (!filtered.is_empty()).then_some(filtered)
         }
-        ChangedScope::Full => {
-            if lang_cfg.expand_files && stack.root.is_dir() {
-                let walked =
-                    walk_stack_files(stack, opts.repo_root, config, &ext_refs, false, false).files;
-                (!walked.is_empty()).then_some(walked)
-            } else {
-                Some(vec![".".to_owned()])
-            }
+        ChangedScope::Full if lang_cfg.expand_files && stack.root.is_dir() => {
+            let walked =
+                walk_stack_files(stack, opts.repo_root, config, &ext_refs, false, false).files;
+            (!walked.is_empty()).then_some(walked)
         }
+        ChangedScope::Full => Some(vec![".".to_owned()]),
     }
+}
+
+fn has_changed_manifest_in_scope(
+    stack: &DetectedStack,
+    files: &[PathBuf],
+    manifests: &[String],
+) -> bool {
+    let scope_prefix = format!("{}/", stack.scope);
+    files.iter().any(|path| {
+        let rel = if path.is_absolute() {
+            let Ok(stripped) = path.strip_prefix(&stack.root) else {
+                return false;
+            };
+            path_to_posix(stripped)
+        } else {
+            let norm = path_to_posix(path);
+            if stack.scope == "." {
+                norm
+            } else if let Some(rest) = norm.strip_prefix(&scope_prefix) {
+                rest.to_owned()
+            } else {
+                return false;
+            }
+        };
+        let file_name = rel.rsplit('/').next().unwrap_or(&rel);
+        manifests.iter().any(|m| m == file_name || m == &rel)
+    })
 }
 
 fn build_command_spec(
@@ -389,55 +419,41 @@ fn build_command_spec(
     files_chunk: &[String],
     lang_id: &str,
 ) -> Result<CommandSpec, Box<Diagnostic>> {
-    let crash = |reason: &str| {
-        Box::new(tool_crash_diagnostic(
-            lang_id,
-            &stack.scope,
-            -1,
-            "",
-            "",
-            reason,
-        ))
-    };
+    let crash = |r: &str| Box::new(tool_crash_diagnostic(lang_id, &stack.scope, -1, "", "", r));
     if template.is_empty() {
         return Err(crash("command template is empty"));
     }
-    let uses_bin = template
-        .iter()
-        .any(|tok| tok != "{files}" && tok.contains("{bin}"));
-    if uses_bin && bin_path.is_none() {
+    if bin_path.is_none()
+        && template
+            .iter()
+            .any(|t| t != "{files}" && t.contains("{bin}"))
+    {
         return Err(crash(
             "command template uses `{bin}` without `[languages.<id>.tool]`",
         ));
     }
-
     let bin_str = bin_path.map(|p| p.to_string_lossy().into_owned());
     let root_str = stack.root.to_string_lossy().into_owned();
-    let config_str = repo_root.join("remand.toml").to_string_lossy().into_owned();
+    let cfg_str = repo_root.join("remand.toml").to_string_lossy().into_owned();
     let mut expanded = Vec::with_capacity(template.len().saturating_add(files_chunk.len()));
     let mut program_override = None;
-
     for (idx, token) in template.iter().enumerate() {
         if token == "{files}" {
             // WHY: Splice paths verbatim without placeholder expansion or shell interpolation.
             expanded.extend(files_chunk.iter().cloned());
             continue;
         }
-        if idx == 0
-            && token == "{bin}"
-            && let Some(path) = bin_path
-        {
-            program_override = Some(path.to_path_buf());
+        if idx == 0 && token == "{bin}" {
+            program_override = bin_path.map(Path::to_path_buf);
         }
-        let mut value = token
+        let mut val = token
             .replace("{root}", &root_str)
-            .replace("{config}", &config_str);
+            .replace("{config}", &cfg_str);
         if let Some(bin) = bin_str.as_deref() {
-            value = value.replace("{bin}", bin);
+            val = val.replace("{bin}", bin);
         }
-        expanded.push(value);
+        expanded.push(val);
     }
-
     let Some(first) = expanded.first() else {
         return Err(crash("expanded command is empty"));
     };
