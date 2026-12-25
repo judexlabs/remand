@@ -63,11 +63,12 @@ pub fn extract_tar_gz_safe(bytes: &[u8], dest: &Path, tool: &str) -> Result<(), 
                         entry: raw_str.clone(),
                     })?;
                 let link_str = link_raw.to_string_lossy().into_owned();
-                let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_str)?;
                 if entry_type == EntryType::Symlink {
                     let _ = validate_link_target(&dest_canon, &rel, &link_str, false, tool)?;
+                    let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_str)?;
                     create_symlink(&link_str, &out_path, tool)?;
                 } else {
+                    let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_str)?;
                     let clean_target = validate_archive_entry_path(&link_str, tool)?;
                     let target_rel = validate_link_target(
                         &dest_canon,
@@ -143,8 +144,8 @@ pub fn extract_zip_safe(bytes: &[u8], dest: &Path, tool: &str) -> Result<(), Too
                     tool: tool.to_owned(),
                     detail: format!("failed to read zip symlink `{raw_name}`: {err}"),
                 })?;
-            let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_name)?;
             let _ = validate_link_target(&dest_canon, &rel, &target, false, tool)?;
+            let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_name)?;
             create_symlink(&target, &out_path, tool)?;
             continue;
         }
@@ -346,18 +347,22 @@ fn validate_link_target(
             }
         }
     }
+    // WHY: Disallow `..` after any normal segment so a symlink cannot step into a
+    // not-yet-created path (e.g. `c/d/..`) that a later entry replaces with a symlink (`c/d -> ..`).
+    let mut saw_normal = false;
     for seg in target.split(['/', '\\']) {
         if seg.is_empty() || seg == "." {
             continue;
         }
         if seg == ".." {
-            if !resolved.pop() {
+            if saw_normal || !resolved.pop() {
                 return Err(ToolError::UnsafeArchivePath {
                     tool: tool.to_owned(),
                     entry: target.to_owned(),
                 });
             }
         } else {
+            saw_normal = true;
             resolved.push(seg);
         }
         let candidate = dest_canon.join(&resolved);

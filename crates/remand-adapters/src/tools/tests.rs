@@ -12,8 +12,8 @@ use remand_core::config::{CustomArchiveKind, NpmClient, ToolsConfig};
 
 use self::helpers::{
     FakeFetcher, FakeNpmRunner, SharedRunner, add_custom_binary_tool, build_chained_symlink_tar_gz,
-    build_chained_symlink_zip, build_tar_gz, build_tar_gz_with_raw_header, build_zip,
-    config_with_cache, must, sha256_hex,
+    build_chained_symlink_zip, build_reverse_symlink_tar_gz, build_reverse_symlink_zip,
+    build_tar_gz, build_tar_gz_with_raw_header, build_zip, config_with_cache, must, sha256_hex,
 };
 use super::{
     BinaryFetcher, SystemToolProvisioner, ToolError, ToolId, ToolProvisioner, extract_tar_gz_safe,
@@ -216,6 +216,19 @@ fn extract_tar_gz_and_zip_reject_chained_symlink_escape_without_creating_outside
     ));
     assert!(!tmp.path().join("escape").exists());
     assert!(!zip_dest.join("c").exists());
+
+    let rev_tar = tmp.path().join("rev-tar");
+    let rev_zip = tmp.path().join("rev-zip");
+    assert!(matches!(
+        extract_tar_gz_safe(&build_reverse_symlink_tar_gz(), &rev_tar, "test-tar"),
+        Err(ToolError::UnsafeArchivePath { .. })
+    ));
+    assert!(matches!(
+        extract_zip_safe(&build_reverse_symlink_zip(), &rev_zip, "test-zip"),
+        Err(ToolError::UnsafeArchivePath { .. })
+    ));
+    assert!(!rev_tar.join("escape").exists());
+    assert!(!rev_zip.join("escape").exists());
 }
 
 #[test]

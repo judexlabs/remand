@@ -131,17 +131,59 @@ pub fn build_chained_symlink_zip() -> Vec<u8> {
     let mut cursor = std::io::Cursor::new(Vec::new());
     {
         let mut writer = ZipWriter::new(&mut cursor);
-        let sym_opts = SimpleFileOptions::default().unix_permissions(0o120777);
-        must(writer.start_file("a/b", sym_opts), "start zip link1");
-        must(writer.write_all(b".."), "write link1");
-        must(writer.start_file("a/b/c", sym_opts), "start zip link2");
-        must(writer.write_all(b"../escape"), "write link2");
-        let file_opts = SimpleFileOptions::default().unix_permissions(0o100644);
+        must(
+            writer.add_symlink("a/b", "..", SimpleFileOptions::default()),
+            "add zip link1",
+        );
+        must(
+            writer.add_symlink("a/b/c", "../escape", SimpleFileOptions::default()),
+            "add zip link2",
+        );
+        let file_opts = SimpleFileOptions::default().unix_permissions(0o644);
         must(
             writer.start_file("a/b/c/sub/file", file_opts),
             "start zip file",
         );
         must(writer.write_all(b"bad"), "write file");
+        must(writer.finish(), "finish zip");
+    }
+    cursor.into_inner()
+}
+
+pub fn build_reverse_symlink_tar_gz() -> Vec<u8> {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    {
+        let mut builder = tar::Builder::new(&mut gz);
+        let mut link1 = tar::Header::new_gnu();
+        link1.set_entry_type(tar::EntryType::Symlink);
+        link1.set_size(0);
+        link1.set_mode(0o777);
+        must(
+            builder.append_link(&mut link1, "escape", "c/d/.."),
+            "append link1",
+        );
+        let mut link2 = tar::Header::new_gnu();
+        link2.set_entry_type(tar::EntryType::Symlink);
+        link2.set_size(0);
+        link2.set_mode(0o777);
+        must(builder.append_link(&mut link2, "c/d", ".."), "append link2");
+        must(builder.finish(), "finish tar");
+    }
+    must(gz.finish(), "finish gz")
+}
+
+pub fn build_reverse_symlink_zip() -> Vec<u8> {
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        must(
+            writer.add_symlink("escape", "c/d/..", SimpleFileOptions::default()),
+            "add zip link1",
+        );
+        must(
+            writer.add_symlink("c/d", "..", SimpleFileOptions::default()),
+            "add zip link2",
+        );
         must(writer.finish(), "finish zip");
     }
     cursor.into_inner()
