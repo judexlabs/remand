@@ -190,13 +190,21 @@ pub fn install_npm_bundle(
 }
 
 fn find_npm_bin_rel(root: &Path, bin_name: &str) -> Option<String> {
+    find_npm_bin_rel_for(cfg!(windows), root, bin_name)
+}
+
+pub(crate) fn find_npm_bin_rel_for(
+    is_windows: bool,
+    root: &Path,
+    bin_name: &str,
+) -> Option<String> {
     let bin_dir = root.join("node_modules").join(".bin");
-    let candidates: Vec<String> = if cfg!(windows) {
-        vec![
-            bin_name.to_owned(),
-            format!("{bin_name}.cmd"),
-            format!("{bin_name}.exe"),
-        ]
+    let candidates: Vec<String> = if is_windows {
+        if bin_name.ends_with(".exe") || bin_name.ends_with(".cmd") {
+            vec![bin_name.to_owned()]
+        } else {
+            vec![format!("{bin_name}.exe"), format!("{bin_name}.cmd")]
+        }
     } else {
         vec![bin_name.to_owned()]
     };

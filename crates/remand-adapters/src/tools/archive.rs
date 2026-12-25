@@ -1,4 +1,4 @@
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 use flate2::read::GzDecoder;
@@ -31,21 +31,16 @@ pub fn extract_tar_gz_safe(bytes: &[u8], dest: &Path, tool: &str) -> Result<(), 
             continue;
         }
         let rel = validate_archive_entry_path(&raw_str, tool)?;
-        let out_path = dest_canon.join(&rel);
         let entry_type = entry.header().entry_type();
         let mode = entry.header().mode().unwrap_or(0o644) & 0o777;
 
         match entry_type {
             EntryType::Directory => {
-                std::fs::create_dir_all(&out_path).map_err(|source| ToolError::Io {
-                    path: out_path.clone(),
-                    source,
-                })?;
+                let out_path = ensure_dir_no_symlink(&dest_canon, &rel, tool, &raw_str)?;
                 ensure_inside_dest(&out_path, &dest_canon, tool, &raw_str)?;
             }
             EntryType::Regular | EntryType::GNUSparse => {
-                create_parent_checked(&out_path, &dest_canon, tool, &raw_str)?;
-                reject_existing_symlink(&out_path, tool, &raw_str)?;
+                let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_str)?;
                 let written = copy_bounded(
                     &mut entry,
                     &out_path,
@@ -68,14 +63,21 @@ pub fn extract_tar_gz_safe(bytes: &[u8], dest: &Path, tool: &str) -> Result<(), 
                         entry: raw_str.clone(),
                     })?;
                 let link_str = link_raw.to_string_lossy().into_owned();
-                let target_rel =
-                    validate_link_target(&rel, &link_str, entry_type == EntryType::Link, tool)?;
-                create_parent_checked(&out_path, &dest_canon, tool, &raw_str)?;
-                reject_existing_symlink(&out_path, tool, &raw_str)?;
+                let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_str)?;
                 if entry_type == EntryType::Symlink {
+                    let _ = validate_link_target(&dest_canon, &rel, &link_str, false, tool)?;
                     create_symlink(&link_str, &out_path, tool)?;
                 } else {
-                    let existing = dest_canon.join(target_rel);
+                    let clean_target = validate_archive_entry_path(&link_str, tool)?;
+                    let target_rel = validate_link_target(
+                        &dest_canon,
+                        &rel,
+                        &clean_target.to_string_lossy(),
+                        true,
+                        tool,
+                    )?;
+                    let existing =
+                        verify_existing_no_symlink(&dest_canon, &target_rel, tool, &link_str)?;
                     ensure_inside_dest(&existing, &dest_canon, tool, &link_str)?;
                     std::fs::hard_link(&existing, &out_path).map_err(|source| ToolError::Io {
                         path: out_path.clone(),
@@ -121,14 +123,10 @@ pub fn extract_zip_safe(bytes: &[u8], dest: &Path, tool: &str) -> Result<(), Too
                 entry: raw_name,
             });
         }
-        let out_path = dest_canon.join(&rel);
         let unix_mode = entry.unix_mode();
 
         if entry.is_dir() {
-            std::fs::create_dir_all(&out_path).map_err(|source| ToolError::Io {
-                path: out_path.clone(),
-                source,
-            })?;
+            let out_path = ensure_dir_no_symlink(&dest_canon, &rel, tool, &raw_name)?;
             ensure_inside_dest(&out_path, &dest_canon, tool, &raw_name)?;
             continue;
         }
@@ -145,15 +143,13 @@ pub fn extract_zip_safe(bytes: &[u8], dest: &Path, tool: &str) -> Result<(), Too
                     tool: tool.to_owned(),
                     detail: format!("failed to read zip symlink `{raw_name}`: {err}"),
                 })?;
-            let _ = validate_link_target(&rel, &target, false, tool)?;
-            create_parent_checked(&out_path, &dest_canon, tool, &raw_name)?;
-            reject_existing_symlink(&out_path, tool, &raw_name)?;
+            let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_name)?;
+            let _ = validate_link_target(&dest_canon, &rel, &target, false, tool)?;
             create_symlink(&target, &out_path, tool)?;
             continue;
         }
 
-        create_parent_checked(&out_path, &dest_canon, tool, &raw_name)?;
-        reject_existing_symlink(&out_path, tool, &raw_name)?;
+        let out_path = prepare_entry_path(&dest_canon, &rel, tool, &raw_name)?;
         let written = copy_bounded(
             &mut entry,
             &out_path,
@@ -231,7 +227,100 @@ fn ensure_dest_canon(dest: &Path) -> Result<PathBuf, ToolError> {
     })
 }
 
+/// Walks parent components with `symlink_metadata` before creating missing directories,
+/// and rejects if any parent or the destination leaf is already a symlink.
+fn prepare_entry_path(
+    dest_canon: &Path,
+    rel: &Path,
+    tool: &str,
+    raw_entry: &str,
+) -> Result<PathBuf, ToolError> {
+    let parent_dir = match rel.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => {
+            ensure_dir_no_symlink(dest_canon, parent, tool, raw_entry)?
+        }
+        _ => dest_canon.to_path_buf(),
+    };
+    let file_name = rel
+        .file_name()
+        .ok_or_else(|| ToolError::UnsafeArchivePath {
+            tool: tool.to_owned(),
+            entry: raw_entry.to_owned(),
+        })?;
+    let out_path = parent_dir.join(file_name);
+    reject_existing_symlink(&out_path, tool, raw_entry)?;
+    Ok(out_path)
+}
+
+fn ensure_dir_no_symlink(
+    dest_canon: &Path,
+    rel_dir: &Path,
+    tool: &str,
+    raw_entry: &str,
+) -> Result<PathBuf, ToolError> {
+    let mut cur = dest_canon.to_path_buf();
+    for comp in rel_dir.components() {
+        let Component::Normal(seg) = comp else {
+            return Err(ToolError::UnsafeArchivePath {
+                tool: tool.to_owned(),
+                entry: raw_entry.to_owned(),
+            });
+        };
+        cur.push(seg);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+                return Err(ToolError::UnsafeArchivePath {
+                    tool: tool.to_owned(),
+                    entry: raw_entry.to_owned(),
+                });
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                std::fs::create_dir(&cur).map_err(|source| ToolError::Io {
+                    path: cur.clone(),
+                    source,
+                })?;
+            }
+            Err(source) => {
+                return Err(ToolError::Io { path: cur, source });
+            }
+        }
+    }
+    ensure_inside_dest(&cur, dest_canon, tool, raw_entry)?;
+    Ok(cur)
+}
+
+fn verify_existing_no_symlink(
+    dest_canon: &Path,
+    rel: &Path,
+    tool: &str,
+    raw_entry: &str,
+) -> Result<PathBuf, ToolError> {
+    let mut cur = dest_canon.to_path_buf();
+    for comp in rel.components() {
+        let Component::Normal(seg) = comp else {
+            return Err(ToolError::UnsafeArchivePath {
+                tool: tool.to_owned(),
+                entry: raw_entry.to_owned(),
+            });
+        };
+        cur.push(seg);
+        let meta = std::fs::symlink_metadata(&cur).map_err(|source| ToolError::Io {
+            path: cur.clone(),
+            source,
+        })?;
+        if meta.file_type().is_symlink() {
+            return Err(ToolError::UnsafeArchivePath {
+                tool: tool.to_owned(),
+                entry: raw_entry.to_owned(),
+            });
+        }
+    }
+    Ok(cur)
+}
+
 fn validate_link_target(
+    dest_canon: &Path,
     entry_rel: &Path,
     target: &str,
     relative_to_root: bool,
@@ -271,6 +360,13 @@ fn validate_link_target(
         } else {
             resolved.push(seg);
         }
+        let candidate = dest_canon.join(&resolved);
+        if std::fs::symlink_metadata(&candidate).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(ToolError::UnsafeArchivePath {
+                tool: tool.to_owned(),
+                entry: target.to_owned(),
+            });
+        }
     }
     Ok(resolved)
 }
@@ -286,22 +382,6 @@ fn reject_existing_symlink(path: &Path, tool: &str, raw_entry: &str) -> Result<(
             tool: tool.to_owned(),
             entry: raw_entry.to_owned(),
         });
-    }
-    Ok(())
-}
-
-fn create_parent_checked(
-    out_path: &Path,
-    dest_canon: &Path,
-    tool: &str,
-    raw_entry: &str,
-) -> Result<(), ToolError> {
-    if let Some(parent) = out_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| ToolError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-        ensure_inside_dest(parent, dest_canon, tool, raw_entry)?;
     }
     Ok(())
 }

@@ -167,24 +167,54 @@ pub(crate) fn clean_unreferenced_slots(
                 source,
             })?;
             for slot_entry in slots.flatten() {
+                let name = slot_entry.file_name();
+                let name_str = name.to_string_lossy();
+                if name_str.starts_with(".staging-") {
+                    continue;
+                }
+                let Ok(ft) = slot_entry.file_type() else {
+                    continue;
+                };
                 let slot_path = slot_entry.path();
-                if slot_path.is_dir() && !active_slots.contains(&slot_path) {
-                    std::fs::remove_dir_all(&slot_path).map_err(|source| ToolError::Io {
-                        path: slot_path.clone(),
+                if !ft.is_dir() || active_slots.contains(&slot_path) {
+                    continue;
+                }
+                let lock_path = tool_path.join(format!("{name_str}.lock"));
+                let lock_file = OpenOptions::new()
+                    .create(true)
+                    .read(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(&lock_path)
+                    .map_err(|source| ToolError::Io {
+                        path: lock_path.clone(),
                         source,
                     })?;
-                    let lock_path = tool_path
-                        .join(format!("{}.lock", slot_entry.file_name().to_string_lossy()));
-                    if let Err(source) = std::fs::remove_file(&lock_path)
-                        && source.kind() != ErrorKind::NotFound
+                match lock_file.try_lock_exclusive() {
+                    Ok(()) => {}
+                    Err(err)
+                        if err.kind() == ErrorKind::WouldBlock
+                            || (cfg!(windows)
+                                && err.raw_os_error()
+                                    == fs2::lock_contended_error().raw_os_error()) =>
                     {
+                        continue;
+                    }
+                    Err(source) => {
                         return Err(ToolError::Io {
                             path: lock_path,
                             source,
                         });
                     }
-                    removed += 1;
                 }
+                if !slot_path.is_dir() {
+                    continue;
+                }
+                std::fs::remove_dir_all(&slot_path).map_err(|source| ToolError::Io {
+                    path: slot_path.clone(),
+                    source,
+                })?;
+                removed += 1;
             }
         }
     }

@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 
 pub use archive::{extract_tar_gz_safe, extract_zip_safe};
 pub use binary::{BinaryFetcher, UreqBinaryFetcher, verify_sha256_hex};
+#[cfg(test)]
+pub(crate) use npm::find_npm_bin_rel_for;
 pub use npm::{MIN_NODE_VERSION, resolve_npm_client};
 pub use registry::{
     DEFAULT_GOLANGCI_LINT_VERSION, DEFAULT_OXFMT_VERSION, DEFAULT_OXLINT_VERSION,

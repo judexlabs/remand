@@ -7,15 +7,17 @@ use std::time::Duration;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use fs2::FileExt;
 use remand_core::config::{CustomArchiveKind, NpmClient, ToolsConfig};
 
 use self::helpers::{
-    FakeFetcher, FakeNpmRunner, SharedRunner, add_custom_binary_tool, build_tar_gz,
-    build_tar_gz_with_raw_header, build_zip, config_with_cache, must, sha256_hex,
+    FakeFetcher, FakeNpmRunner, SharedRunner, add_custom_binary_tool, build_chained_symlink_tar_gz,
+    build_chained_symlink_zip, build_tar_gz, build_tar_gz_with_raw_header, build_zip,
+    config_with_cache, must, sha256_hex,
 };
 use super::{
     BinaryFetcher, SystemToolProvisioner, ToolError, ToolId, ToolProvisioner, extract_tar_gz_safe,
-    extract_zip_safe, resolve_cache_root_with_env, verify_sha256_hex,
+    extract_zip_safe, find_npm_bin_rel_for, resolve_cache_root_with_env, verify_sha256_hex,
 };
 use crate::process::CommandOutput;
 
@@ -192,6 +194,57 @@ fn extract_tar_gz_rejects_escaping_symlink_and_windows_backslash_traversal() {
         extract_tar_gz_safe(&sym_tgz, &dest, "test-tar"),
         Err(ToolError::UnsafeArchivePath { .. })
     ));
+}
+
+#[test]
+fn extract_tar_gz_and_zip_reject_chained_symlink_escape_without_creating_outside_dirs() {
+    let tmp = must(tempfile::tempdir(), "tempdir");
+    let tar_dest = tmp.path().join("tar-stage");
+    must(std::fs::create_dir_all(&tar_dest), "create tar stage");
+    assert!(matches!(
+        extract_tar_gz_safe(&build_chained_symlink_tar_gz(), &tar_dest, "test-tar"),
+        Err(ToolError::UnsafeArchivePath { .. })
+    ));
+    assert!(!tmp.path().join("escape").exists());
+    assert!(!tar_dest.join("c").exists());
+
+    let zip_dest = tmp.path().join("zip-stage");
+    must(std::fs::create_dir_all(&zip_dest), "create zip stage");
+    assert!(matches!(
+        extract_zip_safe(&build_chained_symlink_zip(), &zip_dest, "test-zip"),
+        Err(ToolError::UnsafeArchivePath { .. })
+    ));
+    assert!(!tmp.path().join("escape").exists());
+    assert!(!zip_dest.join("c").exists());
+}
+
+#[test]
+fn find_npm_bin_rel_prefers_exe_then_cmd_on_windows_and_skips_posix_shim() {
+    let tmp = must(tempfile::tempdir(), "tempdir");
+    let bin_dir = tmp.path().join("node_modules").join(".bin");
+    must(std::fs::create_dir_all(&bin_dir), "create .bin");
+    must(
+        std::fs::write(bin_dir.join("oxlint"), "#!/bin/sh\n"),
+        "shim",
+    );
+    assert_eq!(find_npm_bin_rel_for(true, tmp.path(), "oxlint"), None);
+    assert_eq!(
+        find_npm_bin_rel_for(false, tmp.path(), "oxlint").as_deref(),
+        Some("node_modules/.bin/oxlint")
+    );
+    must(
+        std::fs::write(bin_dir.join("oxlint.cmd"), "@echo off\n"),
+        "cmd",
+    );
+    assert_eq!(
+        find_npm_bin_rel_for(true, tmp.path(), "oxlint").as_deref(),
+        Some("node_modules/.bin/oxlint.cmd")
+    );
+    must(std::fs::write(bin_dir.join("oxlint.exe"), "MZ"), "exe");
+    assert_eq!(
+        find_npm_bin_rel_for(true, tmp.path(), "oxlint").as_deref(),
+        Some("node_modules/.bin/oxlint.exe")
+    );
 }
 
 #[test]
@@ -381,10 +434,33 @@ fn tools_clean_removes_only_unreferenced_cached_versions() {
         std::fs::create_dir_all(&orphan_tool_slot),
         "create orphan slot",
     );
+    let staging_dir = tmp.path().join("binary").join("sql").join(".staging-live");
+    must(std::fs::create_dir_all(&staging_dir), "create staging dir");
+    let locked_slot = tmp.path().join("binary").join("sql").join("1.1.0-locked");
+    must(std::fs::create_dir_all(&locked_slot), "create locked slot");
+    let lock_path = tmp
+        .path()
+        .join("binary")
+        .join("sql")
+        .join("1.1.0-locked.lock");
+    let lock_file = must(
+        std::fs::OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path),
+        "open lock",
+    );
+    must(lock_file.lock_exclusive(), "acquire exclusive lock");
 
     let removed = must(prov.clean(&cfg), "clean");
     assert_eq!(removed, 2);
     assert!(active.root_dir.exists());
     assert!(!stale_slot.exists());
     assert!(!orphan_tool_slot.exists());
+    assert!(staging_dir.exists());
+    assert!(locked_slot.exists());
+    assert!(lock_path.exists());
+    drop(lock_file);
 }
