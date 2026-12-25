@@ -2,14 +2,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use remand_adapters::{AdapterCheckOutput, DetectedStack, detect_stacks, run_adapters_check};
-use remand_core::catalog::RuleCatalog;
-use remand_core::config::{Mode, OutputFormat, RemandConfig, load_config};
-use remand_core::diagnostic::{Diagnostic, Verdict};
-use remand_core::diff::{
-    DiffOptions, DiffSnapshot, FileChangeKind, collect_diff, compute_tree_hash,
+use remand_adapters::{
+    AdapterCheckOutput, AdapterRunOptions, DetectedStack, detect_stacks, run_adapters_check,
 };
-use remand_core::evidence::verify_evidence;
+use remand_core::catalog::RuleCatalog;
+use remand_core::config::{CONFIG_FILE_NAME, Mode, OutputFormat, RemandConfig, load_config};
+use remand_core::diagnostic::{Diagnostic, Verdict};
+use remand_core::diff::{DiffOptions, collect_diff, compute_tree_hash};
 use remand_core::governance::check_config_lock;
 use remand_core::ratchet::{RatchetReport, evaluate_entropy_and_ratchets};
 use remand_core::render::render_verdict;
@@ -32,9 +31,11 @@ pub struct CheckOptions {
     pub staged: bool,
     pub fast: bool,
     pub base: Option<String>,
-    pub require_evidence: bool,
     pub max_issues: Option<usize>,
     pub all: bool,
+    pub include_fmt: bool,
+    pub fix: bool,
+    pub offline: bool,
 }
 
 impl Default for CheckOptions {
@@ -46,9 +47,11 @@ impl Default for CheckOptions {
             staged: false,
             fast: false,
             base: None,
-            require_evidence: false,
             max_issues: None,
             all: false,
+            include_fmt: true,
+            fix: false,
+            offline: false,
         }
     }
 }
@@ -63,68 +66,82 @@ pub(crate) fn execute_check_with<F>(
     run_adapters: F,
 ) -> Result<Verdict, CliError>
 where
-    F: FnOnce(&[DetectedStack], &RemandConfig, Option<&[PathBuf]>) -> AdapterCheckOutput,
+    F: Fn(&[DetectedStack], &RemandConfig, &AdapterRunOptions<'_>) -> AdapterCheckOutput,
 {
+    if opts.fix && (opts.staged || opts.fast) {
+        return Err(CliError::Message(
+            "cannot combine --fix with --staged or --fast".to_owned(),
+        ));
+    }
+
     let started = Instant::now();
-    let mut config = if opts.staged {
+    let config = if opts.staged {
         load_staged_config(repo_root)?
     } else {
         load_config(repo_root)?
     };
-    if opts.require_evidence {
-        config.evidence.require_receipt = true;
-    }
     let mode = resolve_mode(opts.mode, config.gate.default_mode);
-
     let base = opts
         .base
         .clone()
         .unwrap_or_else(|| config.diff.base.clone());
-    let diff = collect_diff(
+    let mut diff = collect_diff(
         repo_root,
         &DiffOptions {
-            base,
+            base: base.clone(),
             staged_only: opts.staged,
         },
     )?;
-    let tree_hash = compute_tree_hash(repo_root, &config.ignore.paths, false)?;
     let stacks = detect_stacks(repo_root, &config);
 
-    let mut diagnostics = Vec::new();
-
     let gov_config = base_governance_config(&config, mode, &diff);
-    diagnostics.extend(check_config_lock(&gov_config, mode, &diff));
+    let pre_fix_lock_diags = check_config_lock(&gov_config, mode, &diff);
+    let mut diagnostics = pre_fix_lock_diags.clone();
 
-    let changed_scopes = collect_changed_scopes(&diff, &stacks);
-    let scopes_with_tests: HashSet<(String, String)> = stacks
-        .iter()
-        .filter(|s| s.has_tests)
-        .map(|s| (s.language.clone(), s.scope.clone()))
-        .collect();
-    let evidence_diags = verify_evidence(
-        repo_root,
-        &config,
-        &diff,
-        &changed_scopes,
-        &scopes_with_tests,
-    )?;
-    let evidence_summary = if config.evidence.require_receipt {
-        Some(serde_json::json!({
-            "required": true,
-            "receipt_path": config.evidence.receipt_path,
-            "issue_count": evidence_diags.len(),
-            "ok": evidence_diags.is_empty(),
-        }))
-    } else {
-        None
-    };
-    diagnostics.extend(evidence_diags);
-
-    let adapter_changed_paths: Vec<PathBuf> = diff
+    let mut adapter_changed_paths: Vec<PathBuf> = diff
         .files
         .iter()
         .map(|f| PathBuf::from(normalize_posix(&f.path)))
         .collect();
+
+    if opts.fix {
+        // WHY: Skip mutating auto-fixes when remand.toml itself violates config-lock in agent mode.
+        let config_tampered = pre_fix_lock_diags
+            .iter()
+            .any(|d| normalize_posix(&d.file) == CONFIG_FILE_NAME);
+        if !config_tampered {
+            let fix_scope = if !opts.all && opts.changed {
+                Some(adapter_changed_paths.as_slice())
+            } else {
+                None
+            };
+            let fix_opts = AdapterRunOptions {
+                repo_root,
+                changed_files: fix_scope,
+                fix: true,
+                include_fmt: opts.include_fmt,
+                offline: opts.offline,
+            };
+            drop(run_adapters(&stacks, &config, &fix_opts));
+
+            diff = collect_diff(
+                repo_root,
+                &DiffOptions {
+                    base,
+                    staged_only: false,
+                },
+            )?;
+            let post_gov_config = base_governance_config(&config, mode, &diff);
+            diagnostics.extend(check_config_lock(&post_gov_config, mode, &diff));
+            adapter_changed_paths = diff
+                .files
+                .iter()
+                .map(|f| PathBuf::from(normalize_posix(&f.path)))
+                .collect();
+        }
+    }
+
+    let tree_hash = compute_tree_hash(repo_root, &config.ignore.paths, false)?;
     let adapter_scope = if !opts.all && (opts.changed || opts.staged) {
         Some(adapter_changed_paths.as_slice())
     } else {
@@ -135,7 +152,14 @@ where
     let (adapter_diags, suppressed_by_scope) = if opts.fast {
         (Vec::new(), BTreeMap::new())
     } else {
-        let adapter_out = run_adapters(&stacks, &config, adapter_scope);
+        let verify_opts = AdapterRunOptions {
+            repo_root,
+            changed_files: adapter_scope,
+            fix: false,
+            include_fmt: opts.include_fmt,
+            offline: opts.offline,
+        };
+        let adapter_out = run_adapters(&stacks, &config, &verify_opts);
         (
             adapter_out.diagnostics,
             adapter_out.suppressed_ts_rules_by_scope,
@@ -176,7 +200,6 @@ where
         tree_hash,
         diagnostics,
         ratchet_summary,
-        evidence_summary,
     };
     verdict.sort_and_dedup();
     Ok(verdict)
@@ -219,100 +242,6 @@ fn summarize_ratchet(report: &RatchetReport) -> serde_json::Value {
         "exceeded": exceeded,
         "lowerable": lowerable,
     })
-}
-
-fn collect_changed_scopes(diff: &DiffSnapshot, stacks: &[DetectedStack]) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut seen = HashSet::new();
-
-    for file in &diff.files {
-        let mut paths = vec![normalize_posix(&file.path)];
-        if let FileChangeKind::Renamed { from } = &file.kind {
-            paths.push(normalize_posix(from));
-        }
-
-        for path in paths {
-            for stack in stacks {
-                if stack_matches_file(&path, stack) {
-                    let key = (stack.language.clone(), stack.scope.clone());
-                    if seen.insert(key.clone()) {
-                        out.push(key);
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-fn stack_matches_file(norm_path: &str, stack: &DetectedStack) -> bool {
-    let in_scope = if stack.scope == "." {
-        true
-    } else {
-        norm_path == stack.scope || norm_path.starts_with(&format!("{}/", stack.scope))
-    };
-    if !in_scope {
-        return false;
-    }
-
-    let file_name = norm_path.rsplit('/').next().unwrap_or(norm_path);
-    match stack.language.as_str() {
-        "ts" => {
-            has_any_ext(
-                file_name,
-                &[".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"],
-            ) || matches!(
-                file_name,
-                "package.json"
-                    | "package-lock.json"
-                    | "pnpm-lock.yaml"
-                    | "yarn.lock"
-                    | "bun.lock"
-                    | "bun.lockb"
-            ) || file_name.starts_with("tsconfig")
-                || file_name.starts_with("vite.config.")
-                || file_name.starts_with("vitest.config.")
-                || file_name.starts_with(".oxlintrc")
-                || file_name.starts_with("eslint.config.")
-        }
-        "rust" => {
-            file_name.ends_with(".rs")
-                || matches!(
-                    file_name,
-                    "Cargo.toml"
-                        | "Cargo.lock"
-                        | "clippy.toml"
-                        | ".clippy.toml"
-                        | "rustfmt.toml"
-                        | ".rustfmt.toml"
-                )
-                || file_name.starts_with("rust-toolchain")
-        }
-        "python" => {
-            has_any_ext(file_name, &[".py", ".pyi"])
-                || matches!(
-                    file_name,
-                    "pyproject.toml"
-                        | "ruff.toml"
-                        | ".ruff.toml"
-                        | "setup.py"
-                        | "setup.cfg"
-                        | "uv.lock"
-                        | "poetry.lock"
-                        | "pytest.ini"
-                        | "conftest.py"
-                )
-                || (file_name.starts_with("requirements") && file_name.ends_with(".txt"))
-        }
-        "go" => {
-            file_name.ends_with(".go")
-                || matches!(
-                    file_name,
-                    "go.mod" | "go.sum" | ".golangci.yml" | ".golangci.yaml"
-                )
-        }
-        _ => false,
-    }
 }
 
 fn filter_suppressed_ts_guard_diagnostics(

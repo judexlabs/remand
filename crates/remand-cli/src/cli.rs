@@ -7,7 +7,7 @@ use remand_core::config::{Mode, OutputFormat};
 #[command(
     name = "remand",
     version,
-    about = "Unified code quality, integrity, and verification gate for humans and agents"
+    about = "Agent-first static lint, format, and integrity gate for humans and agents"
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -16,19 +16,21 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
-    /// Run governance, evidence, tree-sitter guard, adapter, and ratchet checks.
+    /// Run governance, tree-sitter guard, lint, format check, and ratchet checks.
     Check(CheckArgs),
+    /// Run governance, tree-sitter guard, lint, and ratchet checks without formatting.
+    Lint(CheckArgs),
     /// Format repository files (or verify formatting with --check).
     Fmt(FmtArgs),
-    /// Execute detected test suites and write .remand/receipt.json.
-    Test(TestArgs),
+    /// Inspect, sync, or clean managed tool bundles in the user cache.
+    Tools(ToolsArgs),
     /// Initialize remand.toml, .gitignore entry, and agent/git hooks.
     Init(InitArgs),
     /// Inspect, tighten (sync), or snapshot unidirectional ratchet baselines.
     Ratchet(RatchetArgs),
     /// Print full catalog metadata and remediation guidance for a rule ID.
     Explain(ExplainArgs),
-    /// Run a read-only stdio JSON-RPC 2.0 MCP server.
+    /// Run a stdio JSON-RPC 2.0 MCP server.
     Mcp(McpArgs),
 }
 
@@ -47,23 +49,42 @@ pub struct CheckArgs {
     #[arg(long)]
     pub base: Option<String>,
     #[arg(long)]
-    pub require_evidence: bool,
-    #[arg(long)]
     pub max_issues: Option<usize>,
     #[arg(long)]
     pub all: bool,
+    #[arg(long)]
+    pub fix: bool,
+    #[arg(long)]
+    pub offline: bool,
 }
 
 #[derive(Debug, clap::Args)]
 pub struct FmtArgs {
     #[arg(long)]
     pub check: bool,
+    #[arg(long)]
+    pub changed: bool,
+    #[arg(long)]
+    pub staged: bool,
+    #[arg(long, value_enum, default_value_t = FormatArg::Compact)]
+    pub format: FormatArg,
+    #[arg(long)]
+    pub offline: bool,
 }
 
 #[derive(Debug, clap::Args)]
-pub struct TestArgs {
-    #[arg(last = true)]
-    pub extra_args: Vec<String>,
+pub struct ToolsArgs {
+    #[arg(value_enum)]
+    pub action: ToolsAction,
+    #[arg(long, value_enum, default_value_t = FormatArg::Compact)]
+    pub format: FormatArg,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ToolsAction {
+    Status,
+    Sync,
+    Clean,
 }
 
 #[derive(Debug, clap::Args)]
@@ -77,6 +98,8 @@ pub struct InitArgs {
     pub harness: Vec<HarnessArg>,
     #[arg(long, value_enum, default_value_t = PresetArg::Standard)]
     pub preset: PresetArg,
+    #[arg(long)]
+    pub sync_tools: bool,
 }
 
 #[derive(Debug, clap::Args)]
@@ -173,10 +196,11 @@ mod tests {
             "--fast",
             "--base",
             "origin/main",
-            "--require-evidence",
             "--max-issues",
             "5",
             "--all",
+            "--fix",
+            "--offline",
         ]) {
             Ok(cli) => cli,
             Err(err) => panic!("failed to parse check: {err}"),
@@ -190,9 +214,91 @@ mod tests {
                 staged: true,
                 fast: true,
                 base: Some(_),
-                require_evidence: true,
                 max_issues: Some(5),
                 all: true,
+                fix: true,
+                offline: true,
+            })
+        ));
+
+        let lint = match Cli::try_parse_from(["remand", "lint", "--fix", "--changed", "--offline"])
+        {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse lint: {err}"),
+        };
+        assert!(matches!(
+            lint.command,
+            Commands::Lint(CheckArgs {
+                mode: None,
+                format: FormatArg::Compact,
+                changed: true,
+                staged: false,
+                fast: false,
+                base: None,
+                max_issues: None,
+                all: false,
+                fix: true,
+                offline: true,
+            })
+        ));
+
+        let fmt = match Cli::try_parse_from([
+            "remand",
+            "fmt",
+            "--check",
+            "--changed",
+            "--format",
+            "json",
+            "--offline",
+        ]) {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse fmt: {err}"),
+        };
+        assert!(matches!(
+            fmt.command,
+            Commands::Fmt(FmtArgs {
+                check: true,
+                changed: true,
+                staged: false,
+                format: FormatArg::Json,
+                offline: true,
+            })
+        ));
+
+        let tools_status =
+            match Cli::try_parse_from(["remand", "tools", "status", "--format", "json"]) {
+                Ok(cli) => cli,
+                Err(err) => panic!("failed to parse tools status: {err}"),
+            };
+        assert!(matches!(
+            tools_status.command,
+            Commands::Tools(ToolsArgs {
+                action: ToolsAction::Status,
+                format: FormatArg::Json,
+            })
+        ));
+
+        let tools_sync = match Cli::try_parse_from(["remand", "tools", "sync"]) {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse tools sync: {err}"),
+        };
+        assert!(matches!(
+            tools_sync.command,
+            Commands::Tools(ToolsArgs {
+                action: ToolsAction::Sync,
+                format: FormatArg::Compact,
+            })
+        ));
+
+        let tools_clean = match Cli::try_parse_from(["remand", "tools", "clean"]) {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse tools clean: {err}"),
+        };
+        assert!(matches!(
+            tools_clean.command,
+            Commands::Tools(ToolsArgs {
+                action: ToolsAction::Clean,
+                format: FormatArg::Compact,
             })
         ));
 
@@ -203,6 +309,7 @@ mod tests {
             "claude,cursor,codex,antigravity,git",
             "--preset",
             "strict",
+            "--sync-tools",
         ]) {
             Ok(cli) => cli,
             Err(err) => panic!("failed to parse init: {err}"),
@@ -212,6 +319,7 @@ mod tests {
             other => panic!("expected Init command, got {other:?}"),
         };
         assert_eq!(init_args.preset, PresetArg::Strict);
+        assert!(init_args.sync_tools);
         assert_eq!(
             init_args.harness,
             vec![
@@ -222,16 +330,6 @@ mod tests {
                 HarnessArg::Git,
             ]
         );
-
-        let test_cmd = match Cli::try_parse_from(["remand", "test", "--", "--nocapture"]) {
-            Ok(cli) => cli,
-            Err(err) => panic!("failed to parse test: {err}"),
-        };
-        let test_args = match test_cmd.command {
-            Commands::Test(args) => args,
-            other => panic!("expected Test command, got {other:?}"),
-        };
-        assert_eq!(test_args.extra_args, vec!["--nocapture"]);
 
         let ratchet =
             match Cli::try_parse_from(["remand", "ratchet", "snapshot", "--mode", "agent"]) {
@@ -266,6 +364,8 @@ mod tests {
         };
         assert_eq!(mcp_args.root, Some(PathBuf::from("repo")));
 
+        assert!(Cli::try_parse_from(["remand", "test"]).is_err());
+        assert!(Cli::try_parse_from(["remand", "check", "--require-evidence"]).is_err());
         assert!(Cli::try_parse_from(["remand", "check", "--bogus-flag"]).is_err());
     }
 }

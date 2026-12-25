@@ -43,16 +43,20 @@ fn init_generates_remand_toml_gitignore_and_merges_claude_hooks_idempotently() {
         HarnessArg::Antigravity,
         HarnessArg::Git,
     ];
-    if let Err(err) = run_init(root, &harnesses, PresetArg::Standard) {
+    if let Err(err) = run_init(root, &harnesses, PresetArg::Standard, false) {
         panic!("first init failed: {err}");
     }
     let first_toml = match std::fs::read_to_string(root.join("remand.toml")) {
         Ok(s) => s,
         Err(err) => panic!("read remand.toml failed: {err}"),
     };
+    assert!(first_toml.contains("version = 2"));
+    assert!(first_toml.contains("default_mode = \"agent\""));
+    assert!(first_toml.contains("[tools]"));
+    assert!(first_toml.contains("[languages.ts]"));
     assert!(remand_core::config::parse_config(&first_toml, Path::new("remand.toml")).is_ok());
 
-    if let Err(err) = run_init(root, &harnesses, PresetArg::Strict) {
+    if let Err(err) = run_init(root, &harnesses, PresetArg::Strict, false) {
         panic!("second init failed: {err}");
     }
     let second_toml = match std::fs::read_to_string(root.join("remand.toml")) {
@@ -94,7 +98,8 @@ fn init_generates_remand_toml_gitignore_and_merges_claude_hooks_idempotently() {
     assert_eq!(stop.map(Vec::len), Some(1));
     assert!(settings_raw.contains("echo existing"));
     assert!(settings_raw.contains("remand check --changed --fast --mode agent"));
-    assert!(settings_raw.contains("remand check --mode agent --require-evidence"));
+    assert!(settings_raw.contains("\"remand check --mode agent\""));
+    assert!(!settings_raw.contains("--require-evidence"));
 
     let hook_sh = match std::fs::read_to_string(root.join(".githooks/pre-commit")) {
         Ok(s) => s,

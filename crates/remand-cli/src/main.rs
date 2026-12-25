@@ -5,7 +5,7 @@ mod cmd_fmt;
 mod cmd_init;
 mod cmd_mcp;
 mod cmd_ratchet;
-mod cmd_test;
+mod cmd_tools;
 mod runner;
 
 use std::process::ExitCode;
@@ -13,6 +13,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use cli::{Cli, Commands};
 use cmd_check::CheckOptions;
+use cmd_fmt::FmtOptions;
 use runner::{EXIT_ERROR, EXIT_PASS, resolve_repo_root};
 
 fn main() -> ExitCode {
@@ -50,15 +51,47 @@ fn main() -> ExitCode {
                 staged: args.staged,
                 fast: args.fast,
                 base: args.base,
-                require_evidence: args.require_evidence,
                 max_issues: args.max_issues,
                 all: args.all,
+                include_fmt: true,
+                fix: args.fix,
+                offline: args.offline,
             },
         ),
-        Commands::Fmt(args) => cmd_fmt::run_fmt(&repo_root, args.check),
-        Commands::Test(args) => cmd_test::run_test(&repo_root, &args.extra_args),
+        Commands::Lint(args) => cmd_check::run_check(
+            &repo_root,
+            &CheckOptions {
+                mode: args.mode.map(Into::into),
+                format: args.format.into(),
+                changed: args.changed,
+                staged: args.staged,
+                fast: args.fast,
+                base: args.base,
+                max_issues: args.max_issues,
+                all: args.all,
+                include_fmt: false,
+                fix: args.fix,
+                offline: args.offline,
+            },
+        ),
+        Commands::Fmt(args) => cmd_fmt::run_fmt(
+            &repo_root,
+            &FmtOptions {
+                check: args.check,
+                changed: args.changed,
+                staged: args.staged,
+                format: args.format.into(),
+                offline: args.offline,
+            },
+        ),
+        Commands::Tools(args) => {
+            cmd_tools::run_tools(&repo_root, args.action, args.format).map(|(code, out)| {
+                println!("{out}");
+                code
+            })
+        }
         Commands::Init(args) => {
-            cmd_init::run_init(&repo_root, &args.harness, args.preset).map(|out| {
+            cmd_init::run_init(&repo_root, &args.harness, args.preset, args.sync_tools).map(|out| {
                 println!("{out}");
                 EXIT_PASS
             })

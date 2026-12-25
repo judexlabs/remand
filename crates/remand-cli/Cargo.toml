@@ -1,6 +1,6 @@
 [package]
 name = "remand-cli"
-description = "Agent-first verification gate CLI and read-only MCP server wrapping native linters, formatters, and test runners."
+description = "Agent-first static lint, format, and integrity gate CLI with managed tool provisioning and MCP server."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

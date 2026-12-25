@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use remand_adapters::AdapterError;
+use remand_adapters::tools::ToolError;
 use remand_core::config::{CONFIG_FILE_NAME, ConfigError, Mode, RemandConfig, parse_config};
 use remand_core::diff::{DiffError, DiffSnapshot, FileChangeKind};
-use remand_core::evidence::EvidenceError;
 use remand_core::ratchet::RatchetError;
 use remand_guards::GuardError;
 
@@ -24,9 +24,9 @@ pub enum CliError {
     #[error("{0}")]
     Ratchet(#[from] RatchetError),
     #[error("{0}")]
-    Evidence(#[from] EvidenceError),
-    #[error("{0}")]
     Adapter(#[from] AdapterError),
+    #[error("{0}")]
+    Tool(#[from] ToolError),
     #[error("I/O error at {path}: {source}")]
     Io {
         path: PathBuf,
@@ -174,7 +174,7 @@ mod tests {
         weakened.diff.lock_configs = vec![];
         weakened.diff.allow_ratchet_shrink_in_agent_mode = true;
 
-        let strict_base = "version = 1\n\n[diff]\nlock_configs = [\"remand.toml\", \"custom.toml\"]\nallow_ratchet_shrink_in_agent_mode = false\n";
+        let strict_base = "version = 2\n\n[diff]\nlock_configs = [\"remand.toml\", \"custom.toml\"]\nallow_ratchet_shrink_in_agent_mode = false\n";
 
         let renamed = diff_with(ChangedFile {
             path: "remand.bak".to_owned(),
@@ -233,7 +233,7 @@ mod tests {
                     added_lines: BTreeSet::new(),
                     removed_lines: BTreeSet::new(),
                     base_content: None,
-                    current_content: Some("version = 1\n[diff]\nlock_configs = []\n".to_owned()),
+                    current_content: Some("version = 2\n[diff]\nlock_configs = []\n".to_owned()),
                 },
                 ChangedFile {
                     path: "z_remand.bak".to_owned(),

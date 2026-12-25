@@ -36,7 +36,6 @@ pub fn run_ratchet(
             tree_hash: String::new(),
             diagnostics: diag.into_iter().collect(),
             ratchet_summary: None,
-            evidence_summary: None,
         };
         let rendered = render_verdict(
             &verdict,
@@ -111,7 +110,6 @@ fn format_status(report: &RatchetReport, max_issues: usize, mode: Mode) -> (i32,
             tree_hash: String::new(),
             diagnostics: report.diagnostics.clone(),
             ratchet_summary: None,
-            evidence_summary: None,
         };
         verdict.sort_and_dedup();
         lines.push(render_verdict(
@@ -199,7 +197,7 @@ mod tests {
             Err(err) => panic!("tempdir failed: {err}"),
         };
         let root = dir.path();
-        let initial_toml = "version = 1\n\n[guards]\nmax_file_lines = 10\n\n[ratchet.max_file_lines]\n\"src/a.rs\" = 20\n";
+        let initial_toml = "version = 2\n\n[guards]\nmax_file_lines = 10\n\n[ratchet.max_file_lines]\n\"src/a.rs\" = 20\n";
         if let Err(err) = std::fs::write(root.join("remand.toml"), initial_toml) {
             panic!("write remand.toml failed: {err}");
         }
@@ -283,13 +281,13 @@ mod tests {
     }
 
     #[test]
-    fn ratchet_sync_preserves_unobserved_legacy_waivers_and_skipped_tests() {
+    fn ratchet_sync_preserves_unobserved_legacy_waivers() {
         let dir = match tempfile::tempdir() {
             Ok(d) => d,
             Err(err) => panic!("tempdir failed: {err}"),
         };
         let root = dir.path();
-        let initial_toml = "version = 1\n\n[ratchet.legacy_waivers]\n\"src/old.ts\" = 2\n\n[ratchet.skipped_tests]\n\"crates/app\" = 3\n";
+        let initial_toml = "version = 2\n\n[ratchet.legacy_waivers]\n\"src/old.ts\" = 2\n";
         if let Err(err) = std::fs::write(root.join("remand.toml"), initial_toml) {
             panic!("write remand.toml failed: {err}");
         }

@@ -7,7 +7,6 @@ use remand_core::catalog::RuleCatalog;
 use remand_core::config::{Mode, OutputFormat, load_config};
 use remand_core::diagnostic::Verdict;
 use remand_core::diff::{DiffOptions, DiffSnapshot, collect_diff, compute_tree_hash};
-use remand_core::evidence::{EvidenceError, RECEIPT_SCHEMA_VERSION, load_receipt};
 use remand_core::governance::check_config_lock;
 use remand_core::ratchet::evaluate_entropy_and_ratchets;
 use remand_core::render::render_verdict;
@@ -193,7 +192,6 @@ fn handle_tools_call(repo_root: &Path, id: Value, params: Option<&Value>) -> Val
         "remand_check" => call_remand_check(repo_root, args),
         "remand_diff_audit" => call_remand_diff_audit(repo_root, args),
         "remand_ratchet_status" => call_remand_ratchet_status(repo_root, args),
-        "remand_test_receipt" => call_remand_test_receipt(repo_root, args),
         "remand_explain_rule" => call_remand_explain_rule(args),
         _ => Err(format!("unknown tool `{name}`")),
     };
@@ -208,11 +206,10 @@ fn handle_tools_call(repo_root: &Path, id: Value, params: Option<&Value>) -> Val
 }
 
 fn call_remand_check(repo_root: &Path, args: &Map<String, Value>) -> Result<String, String> {
-    reject_unknown_keys(args, &["mode", "changed", "fast", "require_evidence"])?;
+    reject_unknown_keys(args, &["mode", "changed", "fast"])?;
     let mode = parse_mode_arg(args)?;
     let changed = parse_bool_arg(args, "changed", false)?;
     let fast = parse_bool_arg(args, "fast", false)?;
-    let require_evidence = parse_bool_arg(args, "require_evidence", false)?;
 
     let verdict = execute_check(
         repo_root,
@@ -221,7 +218,6 @@ fn call_remand_check(repo_root: &Path, args: &Map<String, Value>) -> Result<Stri
             format: OutputFormat::Json,
             changed,
             fast,
-            require_evidence,
             ..CheckOptions::default()
         },
     )
@@ -269,7 +265,6 @@ fn call_remand_diff_audit(repo_root: &Path, args: &Map<String, Value>) -> Result
         tree_hash,
         diagnostics,
         ratchet_summary: None,
-        evidence_summary: None,
     };
     verdict.sort_and_dedup();
     Ok(render_verdict(&verdict, OutputFormat::Json, None))
@@ -326,41 +321,6 @@ fn call_remand_ratchet_status(
         "lowerable": lowerable,
         "metrics": report.metrics,
         "diagnostics": report.diagnostics,
-    });
-    serde_json::to_string_pretty(&payload).map_err(|err| err.to_string())
-}
-
-fn call_remand_test_receipt(repo_root: &Path, args: &Map<String, Value>) -> Result<String, String> {
-    reject_unknown_keys(args, &[])?;
-    let config = load_config(repo_root).map_err(|err| err.to_string())?;
-    let current_tree_hash =
-        compute_tree_hash(repo_root, &config.ignore.paths, true).map_err(|err| err.to_string())?;
-
-    let (exists, fresh, receipt_val, error_msg) = match load_receipt(repo_root, &config) {
-        Ok(None) => (false, None, Value::Null, Value::Null),
-        Ok(Some(receipt)) => {
-            let is_fresh = receipt.schema_version == RECEIPT_SCHEMA_VERSION
-                && receipt.tree_hash == current_tree_hash;
-            let serialized = serde_json::to_value(receipt).map_err(|err| err.to_string())?;
-            (true, Some(is_fresh), serialized, Value::Null)
-        }
-        Err(EvidenceError::Parse { source, .. }) => (
-            true,
-            Some(false),
-            Value::Null,
-            Value::String(format!("corrupt or unparseable test receipt: {source}")),
-        ),
-        Err(err) => return Err(err.to_string()),
-    };
-
-    let payload = json!({
-        "receipt_path": config.evidence.receipt_path,
-        "require_receipt": config.evidence.require_receipt,
-        "exists": exists,
-        "current_tree_hash": current_tree_hash,
-        "fresh": fresh,
-        "receipt": receipt_val,
-        "error": error_msg,
     });
     serde_json::to_string_pretty(&payload).map_err(|err| err.to_string())
 }

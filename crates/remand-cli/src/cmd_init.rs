@@ -2,8 +2,9 @@ use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use remand_adapters::detect_stacks;
-use remand_core::config::{CONFIG_FILE_NAME, RemandConfig};
+use remand_adapters::tools::{SystemToolProvisioner, ToolProvisioner};
+use remand_adapters::{detect_stacks, required_tools_for_stacks};
+use remand_core::config::{CONFIG_FILE_NAME, RemandConfig, load_config};
 
 use crate::cli::{HarnessArg, PresetArg};
 use crate::runner::CliError;
@@ -13,15 +14,15 @@ use crate::runner::CliError;
 mod tests;
 
 const POST_TOOL_COMMAND: &str = "remand check --changed --fast --mode agent";
-const STOP_COMMAND: &str = "remand check --mode agent --require-evidence";
+const STOP_COMMAND: &str = "remand check --mode agent";
 const AGENTS_BEGIN_MARKER: &str = "<!-- remand:begin -->";
 const AGENTS_END_MARKER: &str = "<!-- remand:end -->";
 
 const AGENT_CONTRACT_BODY: &str = "\
 ## Remand Verification Contract
 
-- Run `remand check --mode agent` before finishing; run `remand fmt` for formatting.
-- Run `remand test` to refresh `.remand/receipt.json` before `remand check --mode agent --require-evidence`.
+- Run `remand check --mode agent` before finishing; use `remand lint` to skip formatting or `remand fmt` to format files.
+- Run `remand tools sync` when managed tools are missing in offline environments.
 - When `RMD-RAT-002` appears, run `remand ratchet sync` to tighten baselines downward.
 - On `ESCALATE_TO_HUMAN` (exit `2`), stop immediately and ask a human; do not edit locked configs or add `WAIVER(...)`.
 - Run `remand explain <RULE_ID>` for remediation details.
@@ -31,15 +32,27 @@ pub fn run_init(
     repo_root: &Path,
     harnesses: &[HarnessArg],
     preset: PresetArg,
+    sync_tools: bool,
+) -> Result<String, CliError> {
+    let provisioner = SystemToolProvisioner::new();
+    run_init_with(repo_root, harnesses, preset, sync_tools, &provisioner)
+}
+
+pub(crate) fn run_init_with<P: ToolProvisioner>(
+    repo_root: &Path,
+    harnesses: &[HarnessArg],
+    preset: PresetArg,
+    sync_tools: bool,
+    provisioner: &P,
 ) -> Result<String, CliError> {
     let mut actions = Vec::new();
     let config_path = repo_root.join(CONFIG_FILE_NAME);
-    let stacks = detect_stacks(repo_root, &RemandConfig::default());
+    let initial_stacks = detect_stacks(repo_root, &RemandConfig::default());
 
     if config_path.exists() {
         actions.push("kept existing remand.toml".to_owned());
     } else {
-        let content = render_remand_toml(preset, &stacks);
+        let content = render_remand_toml(preset, &initial_stacks);
         write_text(&config_path, &content)?;
         actions.push(format!("created remand.toml ({preset:?} preset)"));
     }
@@ -94,15 +107,23 @@ pub fn run_init(
         }
     }
 
+    if sync_tools {
+        let config = load_config(repo_root)?;
+        let stacks = detect_stacks(repo_root, &config);
+        let required = required_tools_for_stacks(&stacks, &config, repo_root);
+        let synced = provisioner.sync(&required, &config)?;
+        let noun = if synced.len() == 1 { "tool" } else { "tools" };
+        actions.push(format!("synced {} {noun}", synced.len()));
+    }
+
     Ok(format!("remand init complete:\n- {}", actions.join("\n- ")))
 }
 
 fn render_remand_toml(preset: PresetArg, stacks: &[remand_adapters::DetectedStack]) -> String {
-    let (default_mode, require_receipt, contract_comments, max_file_lines, max_files_per_dir) =
-        match preset {
-            PresetArg::Standard => ("human", false, "diff", 500, 20),
-            PresetArg::Strict => ("agent", true, "all", 400, 16),
-        };
+    let (ts_preset, contract_comments, max_file_lines, max_files_per_dir) = match preset {
+        PresetArg::Standard => ("strict", "diff", 500, 20),
+        PresetArg::Strict => ("all", "all", 400, 16),
+    };
 
     let stack_note = if stacks.is_empty() {
         "# Detected stacks: none yet".to_owned()
@@ -115,13 +136,18 @@ fn render_remand_toml(preset: PresetArg, stacks: &[remand_adapters::DetectedStac
     };
 
     format!(
-        r#"version = 1
+        r#"version = 2
 {stack_note}
 
 [gate]
-default_mode = "{default_mode}"
+default_mode = "agent"
 max_issues = 10
 fail_on_missing_tool = true
+
+[tools]
+auto_install = true
+cache_dir = ""
+npm_client = "auto"
 
 [ignore]
 paths = ["tests/adversarial/**", "fixtures/**"]
@@ -130,23 +156,13 @@ paths = ["tests/adversarial/**", "fixtures/**"]
 base = "HEAD"
 lock_configs = [
   "remand.toml",
-  ".oxlintrc*",
-  "eslint.config.*",
-  "vite.config.*",
-  "vitest.config.*",
   "tsconfig*.json",
   "Cargo.toml",
   "pyproject.toml",
-  "ruff.toml",
-  ".golangci.yml",
+  "go.mod",
   ".github/workflows/*",
 ]
 allow_ratchet_shrink_in_agent_mode = true
-
-[evidence]
-require_receipt = {require_receipt}
-receipt_path = ".remand/receipt.json"
-max_skipped_tests = 0
 
 [guards]
 contract_comments = "{contract_comments}"
@@ -154,18 +170,35 @@ allowed_comment_prefixes = ["WHY", "INVARIANT", "SAFETY", "WARNING", "WAIVER"]
 max_file_lines = {max_file_lines}
 max_files_per_dir = {max_files_per_dir}
 
-[adapters.ts]
+[languages.ts]
 enabled = "auto"
-runner = "auto"
+preset = "{ts_preset}"
+type_aware = "auto"
+type_check = "auto"
+fmt = true
+fmt_web_assets = false
 
-[adapters.rust]
-enabled = "auto"
+[languages.ts.fmt_options]
+single_quote = true
+semi = true
+print_width = 100
+tab_width = 2
+trailing_comma = "all"
+sort_package_json = true
 
-[adapters.python]
+[languages.rust]
 enabled = "auto"
+fmt = true
 
-[adapters.go]
+[languages.python]
 enabled = "auto"
+fmt = true
+select = ["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
+ignore = []
+
+[languages.go]
+enabled = "auto"
+fmt = true
 allow_go_vet_fallback = false
 "#
     )
