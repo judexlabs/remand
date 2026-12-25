@@ -112,12 +112,10 @@ fn assert_has_diag(verdict: &Value, rule_id: &str, file: &str) {
 
 fn write_cache_config(dir: &Path) -> PathBuf {
     let cache_dir = dir.join("cache");
+    let escaped = toml::Value::String(cache_dir.display().to_string()).to_string();
     write_file(
         &dir.join("remand.toml"),
-        &format!(
-            "version = 2\n\n[tools]\ncache_dir = \"{}\"\n",
-            cache_dir.display()
-        ),
+        &format!("version = 2\n\n[tools]\ncache_dir = {escaped}\n"),
     );
     cache_dir
 }
