@@ -75,3 +75,8 @@ pnpm release lint [patch|minor|major|prepatch|preminor|premajor|<semver>] [--pre
      - npmjs.com (`@judexlabs/remand-lint`): GitHub Actions, owner `judexlabs`, repository `remand`, workflow `release.yml`, blank environment.
      - crates.io (`remand-core`, `remand-guards`, `remand-adapters`, `remand-cli`): GitHub Actions, owner `judexlabs`, repository `remand`, workflow `release.yml`, blank environment.
   4. Run `git push origin release --follow-tags`; `release.yml` detects all `0.1.0` packages/crates are already live, skips registry uploads, builds the 5-platform binaries, and publishes both GitHub Releases.
+
+### Website & Documentation Sync
+
+- Package versions (`remand-cli` on crates.io, `@judexlabs/remand-lint` on npm) are fetched dynamically by `https://judexlabs.com/api/versions`.
+- Whenever changing `catalog/rules.json`, `@judexlabs/remand-lint` rules, CLI subcommands, MCP tools, `remand.toml` config schema, or supported stacks, update `src/data/upstream/remand.json` and `src/content/docs/{en,zh-cn}/remand/` in `https://github.com/judexlabs/website` and verify with `pnpm build && pnpm check && pnpm test`.
