@@ -11,7 +11,17 @@ cache_dir = ""
 npm_client = "auto"
 
 [ignore]
-paths = ["tests/adversarial/**", "fixtures/**"]
+paths = [
+  "tests/adversarial/**",
+  "fixtures/**",
+  "apps/site/dist/**",
+  "apps/site/.tanstack/**",
+  "apps/site/.wrangler/**",
+  "apps/site/src/routeTree.gen.ts",
+  "apps/site/src/components/ui/**",
+  "apps/site/components.json",
+  "apps/site/src/content/docs/**/*.mdx",
+]
 
 [diff]
 base = "HEAD"

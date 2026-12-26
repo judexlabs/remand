@@ -8,7 +8,12 @@
     "typecheck": "pnpm --filter @judexlabs/remand-lint typecheck && pnpm --filter @judexlabs/release-tool typecheck",
     "lint": "vp check --deny-warnings",
     "format": "vp fmt",
-    "release": "judex-release"
+    "release": "judex-release",
+    "site:build": "pnpm --filter @judexlabs/remand-site build",
+    "site:check": "vp -C apps/site check --deny-warnings",
+    "site:dev": "vp -C apps/site dev",
+    "site:preview": "pnpm --filter @judexlabs/remand-site preview",
+    "site:test": "vp -C apps/site test"
   },
   "devDependencies": {
     "@judexlabs/release-tool": "workspace:*",

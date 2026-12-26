@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <style>
+    .j-primary { fill: #14151A; }
+    .j-accent { fill: #D93829; }
+    @media (prefers-color-scheme: dark) {
+      .j-primary { fill: #F3F2EE; }
+      .j-accent { fill: #EA5444; }
+    }
+  </style>
+  <path class="j-primary" d="M 50 10 A 40 40 0 1 1 10 50 H 30 A 20 20 0 0 0 50 70 Z"/>
+  <path class="j-accent" d="M 10.62 43 A 40 40 0 0 1 43 10.62 V 43 Z"/>
+</svg>

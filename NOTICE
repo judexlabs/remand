@@ -1,0 +1,39 @@
+Remand & Documentation Site
+Copyright 2026 Judex Labs
+
+This repository hosts Remand (https://github.com/judexlabs/remand) and powers
+https://remand.judexlabs.com.
+
+## Trademarks & Brand Reservation
+
+"Judex", "Judex Labs", "Remand", the `06B` Meridian Split mark, favicons
+(`apps/site/public/favicon.svg`, `apps/site/public/icon-512.png`,
+`apps/site/public/apple-touch-icon.png`), OpenGraph images
+(`apps/site/public/og-image.png`), and associated logos, wordmarks, icons, and
+brand assets are trademarks or reserved marks of Judex Labs. All rights in these
+marks are reserved.
+
+Neither the MIT License (`LICENSE`) nor Creative Commons Attribution 4.0
+International (`LICENSE-DOCS`) grants any right or license to use Judex Labs
+trademarks, logos, or brand assets beyond reasonable and customary nominative
+attribution required to describe the origin of the work or to reproduce this
+NOTICE file.
+
+## Dual Licensing Summary
+
+- Source code, CLI, guards, adapters, `@judexlabs/remand-lint`, release tooling,
+  site components, build scripts, and configuration examples: MIT License (`MIT`,
+  see `LICENSE`).
+- Documentation prose under `apps/site/src/content/docs/**`: Creative Commons
+  Attribution 4.0 International (`CC BY 4.0`, see `LICENSE-DOCS`).
+
+## Self-Hosted Fonts (SIL OFL-1.1)
+
+The documentation site bundles the following open-source variable typefaces via
+`@fontsource-variable/*`, each licensed under the SIL Open Font License, Version
+1.1 (`OFL-1.1`, https://openfontlicense.org/):
+
+- **Inter** — Copyright 2016 The Inter Project Authors
+  (https://github.com/rsms/inter) — SIL Open Font License 1.1.
+- **JetBrains Mono** — Copyright 2020 The JetBrains Mono Project Authors
+  (https://github.com/JetBrains/JetBrainsMono) — SIL Open Font License 1.1.
