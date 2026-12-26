@@ -96,9 +96,9 @@ pnpm release lint [patch|minor|major|prepatch|preminor|premajor|<semver>] [--pre
 - **Cloudflare Workers Git Build settings** (`judexlabs-remand`):
   - Root directory: `/`
   - Build command: `pnpm site:build`
-  - Deploy command: `npx wrangler deploy --config apps/site/wrangler.jsonc`
+  - Deploy command: `pnpm --filter @judexlabs/remand-site exec wrangler deploy`
   - Custom domain: `remand.judexlabs.com`
-  - Watch paths: `apps/site/**`, `catalog/rules.json`, `Cargo.toml`, `packages/remand-lint/package.json`, `pnpm-lock.yaml`
+  - Watch paths: `apps/site/*`, `catalog/rules.json`, `Cargo.toml`, `packages/remand-lint/package.json`, `pnpm-lock.yaml`
 
 ### Website & Documentation Sync
 
