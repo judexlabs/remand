@@ -460,3 +460,57 @@ fn mcp_stdio_roundtrip_lists_and_invokes_all_8_tools() {
     );
     assert!(!repo.path().join(".remand").exists());
 }
+
+#[test]
+fn progress_logs_stay_on_stderr_and_respect_quiet_never_and_mcp() {
+    let repo = init_repo();
+    write_file(
+        &repo.path().join("remand.toml"),
+        disable_all_languages_toml(),
+    );
+    write_file(&repo.path().join("src/app.ts"), "export const a = 1;\n");
+    commit_all(repo.path(), "initial progress repo");
+
+    let (code, stdout, stderr) = run_remand(repo.path(), &["check", "--format", "json"]);
+    assert_eq!(code, 0, "stdout={stdout}\nstderr={stderr}");
+    let parsed: Value = match serde_json::from_str(&stdout) {
+        Ok(v) => v,
+        Err(err) => panic!("stdout must stay valid JSON: {err}\nstdout={stdout}"),
+    };
+    assert_eq!(parsed["status"], "pass");
+    assert!(
+        stderr.contains("[remand] -> collect git diff"),
+        "expected milestone logs on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("[remand] ok hash workspace tree"),
+        "expected tree hash milestone on stderr for JSON output: {stderr}"
+    );
+
+    let (q_code, q_stdout, q_stderr) =
+        run_remand(repo.path(), &["check", "--quiet", "--format", "json"]);
+    assert_eq!(q_code, 0, "stdout={q_stdout}\nstderr={q_stderr}");
+    assert!(
+        q_stderr.is_empty(),
+        "expected empty stderr with --quiet: {q_stderr}"
+    );
+
+    let (n_code, n_stdout, n_stderr) = run_remand(repo.path(), &["check", "--progress", "never"]);
+    assert_eq!(n_code, 0, "stdout={n_stdout}\nstderr={n_stderr}");
+    assert!(
+        n_stderr.is_empty(),
+        "expected empty stderr with --progress never: {n_stderr}"
+    );
+
+    let mcp_out = run_mcp_session(
+        repo.path(),
+        &[],
+        &[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })],
+    );
+    assert!(mcp_out.status.success());
+    assert!(
+        mcp_out.stderr.is_empty(),
+        "expected empty stderr from remand mcp: {}",
+        String::from_utf8_lossy(&mcp_out.stderr)
+    );
+}

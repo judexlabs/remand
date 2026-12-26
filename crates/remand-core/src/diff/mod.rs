@@ -1,3 +1,4 @@
+mod batch;
 mod hash;
 mod parse;
 #[cfg(test)]
@@ -8,7 +9,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 
-pub use hash::compute_tree_hash;
+pub use hash::{compute_tree_hash, compute_tree_hash_with_progress};
 use parse::{parse_name_status_z, parse_porcelain_z, parse_unified_diff_hunks};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,26 +138,58 @@ pub fn collect_diff(repo_root: &Path, opts: &DiffOptions) -> Result<DiffSnapshot
     let patch_text = String::from_utf8_lossy(&patch_bytes);
     let mut hunks = parse_unified_diff_hunks(&patch_text, &known_paths);
 
-    let mut files_by_path: BTreeMap<String, ChangedFile> = BTreeMap::new();
-    for (path, kind) in entries {
-        let (added_lines, removed_lines) = hunks.remove(&path).unwrap_or_default();
-        let base_content = match &kind {
+    let mut batch_specs: Vec<String> = Vec::new();
+    let mut base_slots: Vec<Option<usize>> = Vec::with_capacity(entries.len());
+    let mut staged_slots: Vec<Option<usize>> = Vec::with_capacity(entries.len());
+
+    for (path, kind) in &entries {
+        let base_slot = match kind {
             FileChangeKind::Added | FileChangeKind::Untracked => None,
             FileChangeKind::Modified | FileChangeKind::Deleted => {
-                git_show_text(&toplevel, &format!("{}:{path}", opts.base))?
+                let idx = batch_specs.len();
+                batch_specs.push(format!("{}:{path}", opts.base));
+                Some(idx)
             }
             FileChangeKind::Renamed { from } => {
-                git_show_text(&toplevel, &format!("{}:{from}", opts.base))?
+                let idx = batch_specs.len();
+                batch_specs.push(format!("{}:{from}", opts.base));
+                Some(idx)
             }
         };
+        let staged_slot = match kind {
+            FileChangeKind::Deleted => None,
+            FileChangeKind::Added
+            | FileChangeKind::Modified
+            | FileChangeKind::Renamed { .. }
+            | FileChangeKind::Untracked
+                if opts.staged_only =>
+            {
+                let idx = batch_specs.len();
+                batch_specs.push(format!(":{path}"));
+                Some(idx)
+            }
+            _ => None,
+        };
+        base_slots.push(base_slot);
+        staged_slots.push(staged_slot);
+    }
+
+    let mut batch_results = batch::git_batch_show_text(&toplevel, &batch_specs)?;
+    let mut files_by_path: BTreeMap<String, ChangedFile> = BTreeMap::new();
+    for ((path, kind), (base_slot, staged_slot)) in entries
+        .into_iter()
+        .zip(base_slots.into_iter().zip(staged_slots))
+    {
+        let (added_lines, removed_lines) = hunks.remove(&path).unwrap_or_default();
+        let base_content = base_slot.and_then(|idx| batch_results[idx].take());
         let current_content = match &kind {
             FileChangeKind::Deleted => None,
             FileChangeKind::Added
             | FileChangeKind::Modified
             | FileChangeKind::Renamed { .. }
             | FileChangeKind::Untracked => {
-                if opts.staged_only {
-                    git_show_text(&toplevel, &format!(":{path}"))?
+                if let Some(idx) = staged_slot {
+                    batch_results[idx].take()
                 } else {
                     read_worktree_text(&toplevel, &path)?
                 }
@@ -218,22 +251,33 @@ fn collect_unborn_head_files(
     staged_only: bool,
 ) -> Result<Vec<ChangedFile>, DiffError> {
     let status_bytes = run_git_stdout(toplevel, &["status", "--porcelain=v1", "-z", "-uall"])?;
+    let parsed_entries = parse_porcelain_z(&status_bytes)?;
     let mut files_by_path: BTreeMap<String, ChangedFile> = BTreeMap::new();
 
-    for entry in parse_porcelain_z(&status_bytes)? {
-        if staged_only {
+    if staged_only {
+        let mut batch_specs: Vec<String> = Vec::new();
+        let mut staged_entries: Vec<(String, Option<usize>)> = Vec::new();
+        for entry in parsed_entries {
             if matches!(entry.x, ' ' | '?' | '!') {
                 continue;
             }
-            let current_content = match entry.x {
-                'D' => None,
-                _ => git_show_text(toplevel, &format!(":{}", entry.path))?,
+            let slot = if entry.x == 'D' {
+                None
+            } else {
+                let idx = batch_specs.len();
+                batch_specs.push(format!(":{}", entry.path));
+                Some(idx)
             };
+            staged_entries.push((entry.path, slot));
+        }
+        let mut batch_results = batch::git_batch_show_text(toplevel, &batch_specs)?;
+        for (path, slot) in staged_entries {
+            let current_content = slot.and_then(|idx| batch_results[idx].take());
             let added_lines = all_line_numbers(current_content.as_deref());
             files_by_path.insert(
-                entry.path.clone(),
+                path.clone(),
                 ChangedFile {
-                    path: entry.path,
+                    path,
                     kind: FileChangeKind::Added,
                     added_lines,
                     removed_lines: BTreeSet::new(),
@@ -241,9 +285,11 @@ fn collect_unborn_head_files(
                     current_content,
                 },
             );
-            continue;
         }
+        return Ok(files_by_path.into_values().collect());
+    }
 
+    for entry in parsed_entries {
         if entry.x == '!' && entry.y == '!' {
             continue;
         }
@@ -318,7 +364,7 @@ fn has_valid_ref(toplevel: &Path, rev: &str) -> Result<bool, DiffError> {
     Ok(output.status.success())
 }
 
-fn git_show_text(toplevel: &Path, spec: &str) -> Result<Option<String>, DiffError> {
+pub(super) fn git_show_text(toplevel: &Path, spec: &str) -> Result<Option<String>, DiffError> {
     let bytes = run_git_stdout(toplevel, &["show", spec])?;
     Ok(bytes_to_text(bytes))
 }
@@ -332,7 +378,7 @@ fn read_worktree_text(toplevel: &Path, rel_path: &str) -> Result<Option<String>,
     }
 }
 
-fn bytes_to_text(bytes: Vec<u8>) -> Option<String> {
+pub(super) fn bytes_to_text(bytes: Vec<u8>) -> Option<String> {
     if bytes.contains(&0) {
         return None;
     }

@@ -1,15 +1,18 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use remand_core::config::{RemandConfig, Toggle};
 use remand_core::diagnostic::Diagnostic;
+use remand_core::progress::{NoopProgress, ProgressEvent, ProgressReporter};
 
 use crate::detect::has_ancestor_node_modules;
 use crate::ephemeral::write_ts_ephemeral_configs;
 use crate::process::{
-    ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
-    chunk_paths_for_argv, run_spec, run_spec_with_env, tool_crash_diagnostic,
+    ChangedScope, CommandRunner, CommandSpec, SystemCommandRunner, changed_scope_for_stack,
+    chunk_paths_for_argv, tool_crash_diagnostic,
 };
+use crate::stream::run_spec_logged;
 use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner, ToolResolution};
 use crate::ts_parse::parse_fmt_check_output;
 pub use crate::ts_parse::parse_oxlint_json;
@@ -32,6 +35,7 @@ pub struct TsAdapter<
 > {
     runner: R,
     tools: P,
+    progress: Arc<dyn ProgressReporter>,
 }
 
 impl Default for TsAdapter<SystemCommandRunner, SystemToolProvisioner> {
@@ -45,13 +49,23 @@ impl TsAdapter<SystemCommandRunner, SystemToolProvisioner> {
         Self {
             runner: SystemCommandRunner,
             tools: SystemToolProvisioner::new(),
+            progress: Arc::new(NoopProgress),
         }
     }
 }
 
 impl<R: CommandRunner, P: ToolProvisioner> TsAdapter<R, P> {
     pub fn with_runner_and_tools(runner: R, tools: P) -> Self {
-        Self { runner, tools }
+        Self {
+            runner,
+            tools,
+            progress: Arc::new(NoopProgress),
+        }
+    }
+
+    pub fn with_progress(mut self, progress: Arc<dyn ProgressReporter>) -> Self {
+        self.progress = progress;
+        self
     }
 
     pub fn runner(&self) -> &R {
@@ -139,6 +153,18 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
                 tsgolint_path(&oxc_tool).to_string_lossy().into_owned(),
             ));
         }
+        let task_id = format!("ts:{}:lint", stack.scope);
+        let detail = match (type_aware, type_check) {
+            (true, true) => "oxlint --type-aware --type-check",
+            (true, false) => "oxlint --type-aware",
+            (false, true) => "oxlint --type-check",
+            (false, false) => "oxlint",
+        };
+        self.progress.emit(ProgressEvent::TaskUpdate {
+            id: task_id.clone(),
+            detail: detail.to_owned(),
+        });
+
         for chunk in chunks {
             let mut args = vec![
                 "--config".to_owned(),
@@ -162,12 +188,18 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
             }
             args.extend(chunk);
 
-            match run_spec_with_env(
-                &self.runner,
-                oxc_tool.bin_path.clone(),
+            let spec = CommandSpec {
+                program: oxc_tool.bin_path.clone(),
                 args,
-                &stack.root,
-                env.clone(),
+                cwd: stack.root.clone(),
+                env: env.clone(),
+            };
+            match run_spec_logged(
+                &self.runner,
+                self.progress.as_ref(),
+                &task_id,
+                "oxlint",
+                &spec,
             ) {
                 Ok(out) => match parse_oxlint_json(&out.stdout, &stack.root, &stack.scope) {
                     Ok(list) if !list.is_empty() || out.status == 0 => {
@@ -281,6 +313,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
         let oxfmt_bin = oxfmt_bin_path(&oxc_tool);
         let config_arg = generated.oxfmt_config_path.to_string_lossy().into_owned();
         let mode_flag = if check_only { "--check" } else { "--write" };
+        let task_id = format!("ts:{}:fmt", stack.scope);
         let mut diagnostics = Vec::new();
         for chunk in chunk_paths_for_argv(&targets, MAX_ARGV_BYTES) {
             let mut args = vec![
@@ -291,7 +324,19 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
             ];
             args.extend(chunk);
 
-            match run_spec(&self.runner, oxfmt_bin.clone(), args, &stack.root) {
+            let spec = CommandSpec {
+                program: oxfmt_bin.clone(),
+                args,
+                cwd: stack.root.clone(),
+                env: Vec::new(),
+            };
+            match run_spec_logged(
+                &self.runner,
+                self.progress.as_ref(),
+                &task_id,
+                "oxfmt",
+                &spec,
+            ) {
                 Ok(out) if out.status == 0 => {}
                 Ok(out) if check_only => diagnostics.extend(parse_fmt_check_output(
                     "oxfmt",

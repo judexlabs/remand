@@ -9,6 +9,7 @@ pub mod process;
 mod python;
 mod rust;
 mod rust_parse;
+mod stream;
 mod support;
 pub mod tools;
 mod ts;
@@ -16,9 +17,11 @@ mod ts_parse;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
+use remand_core::progress::{NoopProgress, ProgressEvent, ProgressReporter};
 
 pub use custom::{CustomDiagDefaults, CustomLanguageAdapter};
 pub use detect::{DetectedStack, detect_stacks, has_ancestor_node_modules};
@@ -103,8 +106,18 @@ pub fn run_adapters_check(
     config: &RemandConfig,
     opts: &AdapterRunOptions<'_>,
 ) -> AdapterCheckOutput {
-    run_adapters_check_with(stacks, config, opts, |lang| {
-        adapter_for_language(lang, config)
+    run_adapters_check_with_progress(stacks, config, opts, Arc::new(NoopProgress))
+}
+
+pub fn run_adapters_check_with_progress(
+    stacks: &[DetectedStack],
+    config: &RemandConfig,
+    opts: &AdapterRunOptions<'_>,
+    progress: Arc<dyn ProgressReporter>,
+) -> AdapterCheckOutput {
+    let factory_progress = Arc::clone(&progress);
+    run_adapters_check_with(stacks, config, opts, progress.as_ref(), move |lang| {
+        adapter_for_language(lang, config, Arc::clone(&factory_progress))
     })
 }
 
@@ -112,6 +125,7 @@ fn run_adapters_check_with<F>(
     stacks: &[DetectedStack],
     config: &RemandConfig,
     opts: &AdapterRunOptions<'_>,
+    progress: &dyn ProgressReporter,
     factory: F,
 ) -> AdapterCheckOutput
 where
@@ -127,13 +141,64 @@ where
                 let factory_ref = &factory;
                 let handle = scope.spawn(move || match factory_ref(&stack.language) {
                     Some(adapter) => {
-                        let mut out = adapter.lint(stack, config, opts);
-                        if opts.include_fmt {
-                            let check_only = !opts.fix;
-                            out.diagnostics
-                                .extend(adapter.fmt(stack, config, check_only, opts));
+                        let adapter_ref = adapter.as_ref();
+                        if opts.include_fmt && !opts.fix {
+                            // WHY: Read-only lint and fmt checks do not mutate files, so run them concurrently.
+                            std::thread::scope(|inner| {
+                                let lint_handle = inner.spawn(|| {
+                                    run_lint_tracked(adapter_ref, stack, config, opts, progress)
+                                });
+                                let fmt_handle = inner.spawn(|| {
+                                    run_fmt_tracked(
+                                        adapter_ref,
+                                        stack,
+                                        config,
+                                        true,
+                                        opts,
+                                        progress,
+                                    )
+                                });
+                                let mut out =
+                                    lint_handle.join().unwrap_or_else(|_| AdapterCheckOutput {
+                                        diagnostics: vec![tool_crash_diagnostic(
+                                            &stack.language,
+                                            &stack.scope,
+                                            -1,
+                                            "",
+                                            "lint worker thread panicked",
+                                            "internal adapter panic",
+                                        )],
+                                        suppressed_ts_rules_by_scope: BTreeMap::new(),
+                                    });
+                                let fmt_diags = fmt_handle.join().unwrap_or_else(|_| {
+                                    vec![tool_crash_diagnostic(
+                                        &stack.language,
+                                        &stack.scope,
+                                        -1,
+                                        "",
+                                        "formatter worker thread panicked",
+                                        "internal adapter panic",
+                                    )]
+                                });
+                                out.diagnostics.extend(fmt_diags);
+                                out
+                            })
+                        } else {
+                            let mut out =
+                                run_lint_tracked(adapter_ref, stack, config, opts, progress);
+                            if opts.include_fmt {
+                                let check_only = !opts.fix;
+                                out.diagnostics.extend(run_fmt_tracked(
+                                    adapter_ref,
+                                    stack,
+                                    config,
+                                    check_only,
+                                    opts,
+                                    progress,
+                                ));
+                            }
+                            out
                         }
-                        out
                     }
                     None => AdapterCheckOutput::default(),
                 });
@@ -182,19 +247,37 @@ pub fn run_adapters_fmt(
     check_only: bool,
     opts: &AdapterRunOptions<'_>,
 ) -> Vec<Diagnostic> {
+    run_adapters_fmt_with_progress(stacks, config, check_only, opts, Arc::new(NoopProgress))
+}
+
+pub fn run_adapters_fmt_with_progress(
+    stacks: &[DetectedStack],
+    config: &RemandConfig,
+    check_only: bool,
+    opts: &AdapterRunOptions<'_>,
+    progress: Arc<dyn ProgressReporter>,
+) -> Vec<Diagnostic> {
     let mut diagnostics: Vec<Diagnostic> = std::thread::scope(|scope| {
         let handles: Vec<_> = stacks
             .iter()
             .map(|stack| {
                 let lang = stack.language.clone();
                 let stack_scope = stack.scope.clone();
-                let handle =
-                    scope.spawn(
-                        move || match adapter_for_language(&stack.language, config) {
-                            Some(adapter) => adapter.fmt(stack, config, check_only, opts),
-                            None => Vec::new(),
-                        },
-                    );
+                let stack_progress = Arc::clone(&progress);
+                let handle = scope.spawn(move || {
+                    match adapter_for_language(&stack.language, config, Arc::clone(&stack_progress))
+                    {
+                        Some(adapter) => run_fmt_tracked(
+                            adapter.as_ref(),
+                            stack,
+                            config,
+                            check_only,
+                            opts,
+                            stack_progress.as_ref(),
+                        ),
+                        None => Vec::new(),
+                    }
+                });
                 (lang, stack_scope, handle)
             })
             .collect();
@@ -216,6 +299,61 @@ pub fn run_adapters_fmt(
     });
     sort_diagnostics(&mut diagnostics);
     diagnostics
+}
+
+fn run_lint_tracked(
+    adapter: &dyn LanguageAdapter,
+    stack: &DetectedStack,
+    config: &RemandConfig,
+    opts: &AdapterRunOptions<'_>,
+    progress: &dyn ProgressReporter,
+) -> AdapterCheckOutput {
+    let task_id = format!("{}:{}:lint", stack.language, stack.scope);
+    let label = format!("{} ({}) lint", stack.language, stack.scope);
+    progress.emit(ProgressEvent::TaskStart {
+        id: task_id.clone(),
+        label,
+    });
+    let out = adapter.lint(stack, config, opts);
+    progress.emit(ProgressEvent::TaskFinish {
+        id: task_id,
+        summary: format_issue_count(out.diagnostics.len()),
+    });
+    out
+}
+
+fn run_fmt_tracked(
+    adapter: &dyn LanguageAdapter,
+    stack: &DetectedStack,
+    config: &RemandConfig,
+    check_only: bool,
+    opts: &AdapterRunOptions<'_>,
+    progress: &dyn ProgressReporter,
+) -> Vec<Diagnostic> {
+    let task_id = format!("{}:{}:fmt", stack.language, stack.scope);
+    let label = if check_only {
+        format!("{} ({}) fmt check", stack.language, stack.scope)
+    } else {
+        format!("{} ({}) fmt", stack.language, stack.scope)
+    };
+    progress.emit(ProgressEvent::TaskStart {
+        id: task_id.clone(),
+        label,
+    });
+    let diags = adapter.fmt(stack, config, check_only, opts);
+    progress.emit(ProgressEvent::TaskFinish {
+        id: task_id,
+        summary: format_issue_count(diags.len()),
+    });
+    diags
+}
+
+fn format_issue_count(count: usize) -> String {
+    if count == 1 {
+        "1 issue".to_owned()
+    } else {
+        format!("{count} issues")
+    }
 }
 
 pub fn required_tools_for_stacks(
@@ -271,14 +409,35 @@ fn push_unique(tools: &mut Vec<ToolId>, candidate: ToolId) {
     }
 }
 
-fn adapter_for_language(language: &str, config: &RemandConfig) -> Option<Box<dyn LanguageAdapter>> {
+fn adapter_for_language(
+    language: &str,
+    config: &RemandConfig,
+    progress: Arc<dyn ProgressReporter>,
+) -> Option<Box<dyn LanguageAdapter>> {
+    let tools = tools::SystemToolProvisioner::new().with_progress(Arc::clone(&progress));
     match language {
-        "ts" => Some(Box::new(TsAdapter::new())),
-        "rust" => Some(Box::new(RustAdapter::new())),
-        "python" => Some(Box::new(PythonAdapter::new())),
-        "go" => Some(Box::new(GoAdapter::new())),
+        "ts" => Some(Box::new(
+            TsAdapter::with_runner_and_tools(SystemCommandRunner, tools).with_progress(progress),
+        )),
+        "rust" => Some(Box::new(
+            RustAdapter::with_runner_and_tools(SystemCommandRunner, tools).with_progress(progress),
+        )),
+        "python" => Some(Box::new(
+            PythonAdapter::with_runner_and_tools(SystemCommandRunner, tools)
+                .with_progress(progress),
+        )),
+        "go" => Some(Box::new(
+            GoAdapter::with_runner_and_tools(SystemCommandRunner, tools).with_progress(progress),
+        )),
         other => config.languages.custom.contains_key(other).then(|| {
-            Box::new(CustomLanguageAdapter::new(other.to_owned())) as Box<dyn LanguageAdapter>
+            Box::new(
+                CustomLanguageAdapter::with_runner_and_tools(
+                    other.to_owned(),
+                    SystemCommandRunner,
+                    tools,
+                )
+                .with_progress(progress),
+            ) as Box<dyn LanguageAdapter>
         }),
     }
 }

@@ -1,16 +1,19 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
+use remand_core::progress::{NoopProgress, ProgressReporter};
 use serde::Deserialize;
 
 use crate::ephemeral::write_python_ephemeral_config;
 use crate::process::{
-    AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
-    changed_scope_for_stack, chunk_paths_for_argv, format_diagnostic, normalize_diag_path,
-    run_spec, tool_crash_diagnostic,
+    AdapterDiagnosticInput, ChangedScope, CommandRunner, CommandSpec, SystemCommandRunner,
+    adapter_diagnostic, changed_scope_for_stack, chunk_paths_for_argv, format_diagnostic,
+    normalize_diag_path, tool_crash_diagnostic,
 };
+use crate::stream::run_spec_logged;
 use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner};
 use crate::{
     AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
@@ -25,6 +28,7 @@ pub struct PythonAdapter<
 > {
     runner: R,
     tools: P,
+    progress: Arc<dyn ProgressReporter>,
 }
 
 impl Default for PythonAdapter<SystemCommandRunner, SystemToolProvisioner> {
@@ -38,13 +42,23 @@ impl PythonAdapter<SystemCommandRunner, SystemToolProvisioner> {
         Self {
             runner: SystemCommandRunner,
             tools: SystemToolProvisioner::new(),
+            progress: Arc::new(NoopProgress),
         }
     }
 }
 
 impl<R: CommandRunner, P: ToolProvisioner> PythonAdapter<R, P> {
     pub fn with_runner_and_tools(runner: R, tools: P) -> Self {
-        Self { runner, tools }
+        Self {
+            runner,
+            tools,
+            progress: Arc::new(NoopProgress),
+        }
+    }
+
+    pub fn with_progress(mut self, progress: Arc<dyn ProgressReporter>) -> Self {
+        self.progress = progress;
+        self
     }
 
     pub fn runner(&self) -> &R {
@@ -112,6 +126,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for PythonAdapter<R, 
             chunk_paths_for_argv(&targets, MAX_ARGV_BYTES)
         };
         let config_arg = ruff_cfg.to_string_lossy().into_owned();
+        let task_id = format!("python:{}:lint", stack.scope);
         let mut diagnostics = Vec::new();
         for chunk in chunks {
             let mut args = vec![
@@ -127,7 +142,19 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for PythonAdapter<R, 
             }
             args.extend(chunk);
 
-            match run_spec(&self.runner, ruff_tool.bin_path.clone(), args, &stack.root) {
+            let spec = CommandSpec {
+                program: ruff_tool.bin_path.clone(),
+                args,
+                cwd: stack.root.clone(),
+                env: Vec::new(),
+            };
+            match run_spec_logged(
+                &self.runner,
+                self.progress.as_ref(),
+                &task_id,
+                "ruff",
+                &spec,
+            ) {
                 Ok(out) => {
                     if out.stdout.trim().is_empty() && out.status == 0 {
                         continue;
@@ -218,6 +245,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for PythonAdapter<R, 
             chunk_paths_for_argv(&targets, MAX_ARGV_BYTES)
         };
         let config_arg = ruff_cfg.to_string_lossy().into_owned();
+        let task_id = format!("python:{}:fmt", stack.scope);
         let mut diagnostics = Vec::new();
         for chunk in chunks {
             let mut args = vec![
@@ -231,7 +259,19 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for PythonAdapter<R, 
             }
             args.extend(chunk);
 
-            match run_spec(&self.runner, ruff_tool.bin_path.clone(), args, &stack.root) {
+            let spec = CommandSpec {
+                program: ruff_tool.bin_path.clone(),
+                args,
+                cwd: stack.root.clone(),
+                env: Vec::new(),
+            };
+            match run_spec_logged(
+                &self.runner,
+                self.progress.as_ref(),
+                &task_id,
+                "ruff format",
+                &spec,
+            ) {
                 Ok(out) if out.status == 0 => {}
                 Ok(out) if check_only => diagnostics.extend(parse_ruff_fmt_check(
                     &out.stdout,

@@ -89,9 +89,13 @@ fn run_adapters_check_with_respects_include_fmt_and_fix() {
         include_fmt: false,
         offline: false,
     };
-    let _ = run_adapters_check_with(std::slice::from_ref(&stack), &cfg, &opts_no_fmt, |_| {
-        Some(Box::new(SharedAdapter(Arc::clone(&rec_no_fmt))))
-    });
+    let _ = run_adapters_check_with(
+        std::slice::from_ref(&stack),
+        &cfg,
+        &opts_no_fmt,
+        &NoopProgress,
+        |_| Some(Box::new(SharedAdapter(Arc::clone(&rec_no_fmt)))),
+    );
     assert_eq!(
         rec_no_fmt
             .calls
@@ -106,16 +110,22 @@ fn run_adapters_check_with_respects_include_fmt_and_fix() {
         include_fmt: true,
         ..opts_no_fmt
     };
-    let _ = run_adapters_check_with(std::slice::from_ref(&stack), &cfg, &opts_check, |_| {
-        Some(Box::new(SharedAdapter(Arc::clone(&rec_check))))
-    });
+    let _ = run_adapters_check_with(
+        std::slice::from_ref(&stack),
+        &cfg,
+        &opts_check,
+        &NoopProgress,
+        |_| Some(Box::new(SharedAdapter(Arc::clone(&rec_check)))),
+    );
+    let mut check_calls = rec_check
+        .calls
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    check_calls.sort_unstable();
     assert_eq!(
-        rec_check
-            .calls
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default(),
-        vec![("lint", false, false), ("fmt", false, true)]
+        check_calls,
+        vec![("fmt", false, true), ("lint", false, false)]
     );
 
     let rec_fix = Arc::new(RecordingAdapter::new());
@@ -124,9 +134,13 @@ fn run_adapters_check_with_respects_include_fmt_and_fix() {
         include_fmt: true,
         ..opts_no_fmt
     };
-    let _ = run_adapters_check_with(std::slice::from_ref(&stack), &cfg, &opts_fix, |_| {
-        Some(Box::new(SharedAdapter(Arc::clone(&rec_fix))))
-    });
+    let _ = run_adapters_check_with(
+        std::slice::from_ref(&stack),
+        &cfg,
+        &opts_fix,
+        &NoopProgress,
+        |_| Some(Box::new(SharedAdapter(Arc::clone(&rec_fix)))),
+    );
     assert_eq!(
         rec_fix.calls.lock().map(|g| g.clone()).unwrap_or_default(),
         vec![("lint", true, false), ("fmt", true, false)]

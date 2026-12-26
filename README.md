@@ -136,7 +136,7 @@ remand ratchet status           # inspect baselines (sync downward via `remand r
 remand explain RMD-TST-004      # full rule rationale and remediation
 ```
 
-Pass `--offline` to `check`, `lint`, or `fmt` to prohibit network installs and fail closed (`RMD-ENV-001`, exit `2`) if a managed tool is not cached.
+Pass `--offline` to `check`, `lint`, or `fmt` to prohibit network installs and fail closed (`RMD-ENV-001`, exit `2`) if a managed tool is not cached. Control live progress output on `stderr` with global flags `--progress <auto|tty|plain|never>` (defaults to `auto`: live TTY status or concise non-TTY milestone logs with slow-task heartbeats), `-v`/`--verbose` (streams live subprocess `stderr`), or `-q`/`--quiet` (silence; `remand mcp` is always silent).
 
 ### 4. Wire the Multi-Harness Plugin & MCP Server
 

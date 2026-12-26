@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use self::scan::{normalize_path, scan_entropy_counts};
 use crate::config::RemandConfig;
 use crate::diagnostic::Diagnostic;
+use crate::progress::{NoopProgress, ProgressReporter};
 
 const TABLE_MAX_FILE_LINES: &str = "max_file_lines";
 const TABLE_MAX_FILES_PER_DIR: &str = "max_files_per_dir";
@@ -83,6 +84,15 @@ pub fn evaluate_entropy_and_ratchets(
     config: &RemandConfig,
     extra_counts: &BTreeMap<String, BTreeMap<String, usize>>,
 ) -> Result<RatchetReport, RatchetError> {
+    evaluate_entropy_and_ratchets_with_progress(repo_root, config, extra_counts, &NoopProgress)
+}
+
+pub fn evaluate_entropy_and_ratchets_with_progress(
+    repo_root: &Path,
+    config: &RemandConfig,
+    extra_counts: &BTreeMap<String, BTreeMap<String, usize>>,
+    progress: &dyn ProgressReporter,
+) -> Result<RatchetReport, RatchetError> {
     for table in extra_counts.keys() {
         if !ALL_TABLES.contains(&table.as_str()) {
             return Err(RatchetError::UnknownTable {
@@ -92,7 +102,8 @@ pub fn evaluate_entropy_and_ratchets(
     }
 
     let extra_extensions = entropy_extra_extensions(config);
-    let mut observed = scan_entropy_counts(repo_root, &config.ignore.paths, &extra_extensions)?;
+    let mut observed =
+        scan_entropy_counts(repo_root, &config.ignore.paths, &extra_extensions, progress)?;
     for (table, entries) in extra_counts {
         let target = observed.entry(table.clone()).or_default();
         for (key, value) in entries {

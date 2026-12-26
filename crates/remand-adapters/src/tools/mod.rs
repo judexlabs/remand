@@ -9,7 +9,8 @@ mod slot;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use remand_core::config::{CustomToolProvider, RemandConfig};
+use remand_core::config::RemandConfig;
+use remand_core::progress::{NoopProgress, ProgressEvent, ProgressReporter};
 use serde::{Deserialize, Serialize};
 
 pub use archive::{extract_tar_gz_safe, extract_zip_safe};
@@ -26,15 +27,12 @@ pub use slot::resolve_cache_root;
 pub(crate) use slot::resolve_cache_root_with_env;
 
 use crate::process::{CommandRunner, SystemCommandRunner};
-use binary::install_binary_bundle;
-use npm::install_npm_bundle;
-use registry::{
-    BinaryToolSpec, NpmToolSpec, current_target, resolve_builtin_binary_spec,
-    resolve_custom_binary_spec, resolve_custom_npm_spec, resolve_oxc_spec,
-};
+use binary::install_binary_bundle_with_progress;
+use npm::install_npm_bundle_with_progress;
+use registry::{BinaryToolSpec, NpmToolSpec, ToolPlan, resolve_plan};
 use slot::{
-    ReadyStamp, acquire_slot_lock, clean_unreferenced_slots, collect_active_slots_for_config,
-    commit_staging, env_is_truthy, read_ready_resolution, validate_tool_id_segment,
+    ReadyStamp, acquire_slot_lock_with_wait_notice, clean_unreferenced_slots,
+    collect_active_slots_for_config, commit_staging, env_is_truthy, read_ready_resolution,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -128,6 +126,7 @@ pub trait ToolProvisioner: Send + Sync {
 pub struct SystemToolProvisioner<R: CommandRunner = SystemCommandRunner> {
     runner: R,
     fetcher: Arc<dyn BinaryFetcher>,
+    progress: Arc<dyn ProgressReporter>,
 }
 
 impl Default for SystemToolProvisioner<SystemCommandRunner> {
@@ -141,6 +140,7 @@ impl SystemToolProvisioner<SystemCommandRunner> {
         Self {
             runner: SystemCommandRunner,
             fetcher: Arc::new(UreqBinaryFetcher),
+            progress: Arc::new(NoopProgress),
         }
     }
 }
@@ -150,11 +150,21 @@ impl<R: CommandRunner> SystemToolProvisioner<R> {
         Self {
             runner,
             fetcher: Arc::new(UreqBinaryFetcher),
+            progress: Arc::new(NoopProgress),
         }
     }
 
     pub fn with_fetcher(runner: R, fetcher: Arc<dyn BinaryFetcher>) -> Self {
-        Self { runner, fetcher }
+        Self {
+            runner,
+            fetcher,
+            progress: Arc::new(NoopProgress),
+        }
+    }
+
+    pub fn with_progress(mut self, progress: Arc<dyn ProgressReporter>) -> Self {
+        self.progress = progress;
+        self
     }
 
     fn resolve_inner(
@@ -194,6 +204,80 @@ impl<R: CommandRunner> SystemToolProvisioner<R> {
         }
     }
 
+    fn provision_slot(
+        &self,
+        params: &SlotParams<'_>,
+        install: impl FnOnce(&Path) -> Result<(String, Option<String>), ToolError>,
+    ) -> Result<ToolResolution, ToolError> {
+        let slot_dir = params.tool_dir.join(params.slot_key);
+        let lock_path = params.tool_dir.join(format!("{}.lock", params.slot_key));
+        let task_id = format!("tool:{}", params.tool_id);
+
+        let _lock = acquire_slot_lock_with_wait_notice(params.tool_dir, &lock_path, || {
+            self.progress.emit(ProgressEvent::TaskUpdate {
+                id: task_id.clone(),
+                detail: "waiting for cache lock...".to_owned(),
+            });
+        })?;
+        if let Some(res) = read_ready_resolution(&slot_dir, params.provider) {
+            return Ok(res);
+        }
+        if params.offline || !params.allow_install {
+            return Err(ToolError::OfflineOrDisabled {
+                tool: params.tool_id.to_owned(),
+                detail: format!(
+                    "{} cache slot `{}` is absent; run `remand tools sync` online",
+                    params.provider, params.slot_key
+                ),
+            });
+        }
+
+        self.progress.emit(ProgressEvent::TaskStart {
+            id: task_id.clone(),
+            label: format!("install {} {}", params.tool_id, params.version),
+        });
+        let staging = tempfile::Builder::new()
+            .prefix(".staging-")
+            .tempdir_in(params.tool_dir)
+            .map_err(|source| ToolError::Io {
+                path: params.tool_dir.to_path_buf(),
+                source,
+            })?;
+        let install_res = install(staging.path()).and_then(|(bin_rel, checksum)| {
+            let stamp = ReadyStamp {
+                id: params.tool_id.to_owned(),
+                provider: params.provider.to_owned(),
+                version: params.version.to_owned(),
+                bin_rel: bin_rel.clone(),
+                checksum,
+            };
+            commit_staging(staging, &slot_dir, &stamp)?;
+            Ok(bin_rel)
+        });
+        let bin_rel = match install_res {
+            Ok(rel) => {
+                self.progress.emit(ProgressEvent::TaskFinish {
+                    id: task_id,
+                    summary: "installed".to_owned(),
+                });
+                rel
+            }
+            Err(err) => {
+                self.progress.emit(ProgressEvent::TaskFinish {
+                    id: task_id,
+                    summary: "failed".to_owned(),
+                });
+                return Err(err);
+            }
+        };
+        Ok(ToolResolution {
+            bin_path: slot_dir.join(bin_rel),
+            root_dir: slot_dir,
+            version: params.version.to_owned(),
+            provider: params.provider,
+        })
+    }
+
     fn provision_binary(
         &self,
         cache_root: &Path,
@@ -202,44 +286,23 @@ impl<R: CommandRunner> SystemToolProvisioner<R> {
         allow_install: bool,
     ) -> Result<ToolResolution, ToolError> {
         let tool_dir = cache_root.join("binary").join(&spec.id);
-        let slot_dir = tool_dir.join(&spec.slot_key);
-        let lock_path = tool_dir.join(format!("{}.lock", spec.slot_key));
-
-        let _lock = acquire_slot_lock(&tool_dir, &lock_path)?;
-        if let Some(res) = read_ready_resolution(&slot_dir, "binary") {
-            return Ok(res);
-        }
-        if offline || !allow_install {
-            return Err(ToolError::OfflineOrDisabled {
-                tool: spec.id.clone(),
-                detail: format!(
-                    "binary cache slot `{}` is absent; run `remand tools sync` online",
-                    spec.slot_key
-                ),
-            });
-        }
-
-        let staging = tempfile::Builder::new()
-            .prefix(".staging-")
-            .tempdir_in(&tool_dir)
-            .map_err(|source| ToolError::Io {
-                path: tool_dir.clone(),
-                source,
-            })?;
-        let bin_rel = install_binary_bundle(spec, staging.path(), self.fetcher.as_ref())?;
-        let stamp = ReadyStamp {
-            id: spec.id.clone(),
-            provider: "binary".to_owned(),
-            version: spec.version.clone(),
-            bin_rel: bin_rel.clone(),
-            checksum: Some(spec.sha256.clone()),
-        };
-        commit_staging(staging, &slot_dir, &stamp)?;
-        Ok(ToolResolution {
-            bin_path: slot_dir.join(bin_rel),
-            root_dir: slot_dir,
-            version: spec.version.clone(),
+        let params = SlotParams {
+            tool_dir: &tool_dir,
+            slot_key: &spec.slot_key,
+            tool_id: &spec.id,
             provider: "binary",
+            version: &spec.version,
+            offline,
+            allow_install,
+        };
+        self.provision_slot(&params, |staging| {
+            let bin_rel = install_binary_bundle_with_progress(
+                spec,
+                staging,
+                self.fetcher.as_ref(),
+                &*self.progress,
+            )?;
+            Ok((bin_rel, Some(spec.sha256.clone())))
         })
     }
 
@@ -252,45 +315,24 @@ impl<R: CommandRunner> SystemToolProvisioner<R> {
         allow_install: bool,
     ) -> Result<ToolResolution, ToolError> {
         let tool_dir = cache_root.join("npm").join(&spec.id);
-        let slot_dir = tool_dir.join(&spec.slot_key);
-        let lock_path = tool_dir.join(format!("{}.lock", spec.slot_key));
-
-        let _lock = acquire_slot_lock(&tool_dir, &lock_path)?;
-        if let Some(res) = read_ready_resolution(&slot_dir, "npm") {
-            return Ok(res);
-        }
-        if offline || !allow_install {
-            return Err(ToolError::OfflineOrDisabled {
-                tool: spec.id.clone(),
-                detail: format!(
-                    "npm cache slot `{}` is absent; run `remand tools sync` online",
-                    spec.slot_key
-                ),
-            });
-        }
-
-        let staging = tempfile::Builder::new()
-            .prefix(".staging-")
-            .tempdir_in(&tool_dir)
-            .map_err(|source| ToolError::Io {
-                path: tool_dir.clone(),
-                source,
-            })?;
-        let bin_rel =
-            install_npm_bundle(spec, config.tools.npm_client, staging.path(), &self.runner)?;
-        let stamp = ReadyStamp {
-            id: spec.id.clone(),
-            provider: "npm".to_owned(),
-            version: spec.version_label.clone(),
-            bin_rel: bin_rel.clone(),
-            checksum: None,
-        };
-        commit_staging(staging, &slot_dir, &stamp)?;
-        Ok(ToolResolution {
-            bin_path: slot_dir.join(bin_rel),
-            root_dir: slot_dir,
-            version: spec.version_label.clone(),
+        let params = SlotParams {
+            tool_dir: &tool_dir,
+            slot_key: &spec.slot_key,
+            tool_id: &spec.id,
             provider: "npm",
+            version: &spec.version_label,
+            offline,
+            allow_install,
+        };
+        self.provision_slot(&params, |staging| {
+            let bin_rel = install_npm_bundle_with_progress(
+                spec,
+                config.tools.npm_client,
+                staging,
+                &self.runner,
+                &*self.progress,
+            )?;
+            Ok((bin_rel, None))
         })
     }
 }
@@ -318,7 +360,27 @@ impl<R: CommandRunner> ToolProvisioner for SystemToolProvisioner<R> {
         let env_offline = env_is_truthy("REMAND_OFFLINE");
         let mut entries = Vec::with_capacity(ids.len());
         for id in ids {
-            let res = self.resolve_inner(id, config, env_offline, true)?;
+            let sync_task_id = format!("sync:{}", id.id_str());
+            self.progress.emit(ProgressEvent::TaskStart {
+                id: sync_task_id.clone(),
+                label: format!("check tool {}", id.id_str()),
+            });
+            let res = match self.resolve_inner(id, config, env_offline, true) {
+                Ok(res) => {
+                    self.progress.emit(ProgressEvent::TaskFinish {
+                        id: sync_task_id,
+                        summary: format!("{} {}", res.provider, res.version),
+                    });
+                    res
+                }
+                Err(err) => {
+                    self.progress.emit(ProgressEvent::TaskFinish {
+                        id: sync_task_id,
+                        summary: "failed".to_owned(),
+                    });
+                    return Err(err);
+                }
+            };
             entries.push(ToolStatusEntry {
                 id: id.id_str(),
                 provider: res.provider,
@@ -392,60 +454,14 @@ impl<R: CommandRunner> ToolProvisioner for SystemToolProvisioner<R> {
     }
 }
 
-pub(crate) enum ToolPlan {
-    System { tool_id: String, bin: String },
-    Binary(BinaryToolSpec),
-    Npm(NpmToolSpec),
-}
-
-pub(crate) fn resolve_plan(id: &ToolId, config: &RemandConfig) -> Result<ToolPlan, ToolError> {
-    match id {
-        ToolId::Oxc { type_aware } => Ok(ToolPlan::Npm(resolve_oxc_spec(config, *type_aware)?)),
-        ToolId::Ruff => Ok(ToolPlan::Binary(resolve_builtin_binary_spec(
-            "ruff",
-            config,
-            current_target(),
-        )?)),
-        ToolId::GolangciLint => Ok(ToolPlan::Binary(resolve_builtin_binary_spec(
-            "golangci-lint",
-            config,
-            current_target(),
-        )?)),
-        ToolId::Cargo => Ok(ToolPlan::System {
-            tool_id: "cargo".to_owned(),
-            bin: "cargo".to_owned(),
-        }),
-        ToolId::Gofmt => Ok(ToolPlan::System {
-            tool_id: "gofmt".to_owned(),
-            bin: "gofmt".to_owned(),
-        }),
-        ToolId::Custom(name) => {
-            validate_tool_id_segment(name)?;
-            let lang =
-                config
-                    .languages
-                    .custom
-                    .get(name)
-                    .ok_or_else(|| ToolError::InstallFailed {
-                        tool: name.clone(),
-                        detail: format!("custom language `{name}` is not configured"),
-                    })?;
-            let tool = lang.tool.as_ref().ok_or_else(|| ToolError::InstallFailed {
-                tool: name.clone(),
-                detail: format!("custom language `{name}` has no `[languages.{name}.tool]`"),
-            })?;
-            match tool.provider {
-                CustomToolProvider::System => Ok(ToolPlan::System {
-                    tool_id: name.clone(),
-                    bin: tool.bin.clone(),
-                }),
-                CustomToolProvider::Binary => {
-                    Ok(ToolPlan::Binary(resolve_custom_binary_spec(name, tool)?))
-                }
-                CustomToolProvider::Npm => Ok(ToolPlan::Npm(resolve_custom_npm_spec(name, tool)?)),
-            }
-        }
-    }
+struct SlotParams<'a> {
+    tool_dir: &'a Path,
+    slot_key: &'a str,
+    tool_id: &'a str,
+    provider: &'static str,
+    version: &'a str,
+    offline: bool,
+    allow_install: bool,
 }
 
 #[cfg(test)]

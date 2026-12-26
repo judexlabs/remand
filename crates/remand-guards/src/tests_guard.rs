@@ -2,9 +2,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use globset::GlobSet;
+use rayon::prelude::*;
 use remand_core::config::Mode;
 use remand_core::diagnostic::Diagnostic;
 use remand_core::diff::{DiffSnapshot, FileChangeKind};
+use remand_core::progress::{ProgressEvent, ProgressReporter};
 use tree_sitter::Node;
 
 use crate::GuardError;
@@ -98,108 +100,143 @@ struct FamilyDelta {
     waiver_in_file: BTreeSet<String>,
 }
 
+struct FileErosionDelta {
+    curr_path: String,
+    base_path: String,
+    base_family: Option<LangFamily>,
+    curr_family: Option<LangFamily>,
+    base_counts: TestCounts,
+    curr_counts: TestCounts,
+    had_current: bool,
+    waived_curr_file: bool,
+}
+
 pub(crate) fn check_assertion_erosion(
     diff: &DiffSnapshot,
     exclude_set: &GlobSet,
     mode: Mode,
+    progress: &dyn ProgressReporter,
 ) -> Result<Vec<Diagnostic>, GuardError> {
+    if !diff.files.is_empty() {
+        progress.emit(ProgressEvent::TaskUpdate {
+            id: "guards".to_owned(),
+            detail: "checking assertion erosion".to_owned(),
+        });
+    }
+
+    let file_deltas: Result<Vec<Option<FileErosionDelta>>, GuardError> = diff
+        .files
+        .par_iter()
+        .map(|changed| {
+            let curr_path = normalize_rel_path(&changed.path);
+            let from_path = match &changed.kind {
+                FileChangeKind::Renamed { from } => Some(normalize_rel_path(from)),
+                _ => None,
+            };
+            let base_path = from_path.as_deref().unwrap_or(curr_path.as_str());
+
+            let curr_lang = GuardLang::from_path(Path::new(&curr_path));
+            let base_lang = GuardLang::from_path(Path::new(base_path));
+
+            let include_base = !exclude_set.is_match(base_path)
+                && base_lang.is_some_and(|lang| {
+                    lang == GuardLang::Rust || GuardLang::is_test_path(base_path, lang)
+                });
+            let include_curr = !exclude_set.is_match(&curr_path)
+                && changed.kind != FileChangeKind::Deleted
+                && curr_lang.is_some_and(|lang| {
+                    lang == GuardLang::Rust || GuardLang::is_test_path(&curr_path, lang)
+                });
+
+            if !include_base && !include_curr {
+                return Ok(None);
+            }
+
+            let mut base_counts = TestCounts::default();
+            if include_base
+                && let (Some(lang), Some(content)) = (base_lang, changed.base_content.as_deref())
+                && !is_generated_file(base_path, content)
+            {
+                let tree = parser::parse_source(lang, content, base_path)?;
+                let is_test = GuardLang::is_test_path(base_path, lang);
+                base_counts = count_file_tests(tree.root_node(), content, lang, is_test);
+            }
+
+            let mut curr_counts = TestCounts::default();
+            let mut waived_curr_file = false;
+            if include_curr
+                && let (Some(lang), Some(content)) = (curr_lang, changed.current_content.as_deref())
+                && !is_generated_file(&curr_path, content)
+            {
+                let tree = parser::parse_source(lang, content, &curr_path)?;
+                let is_test = GuardLang::is_test_path(&curr_path, lang);
+                curr_counts = count_file_tests(tree.root_node(), content, lang, is_test);
+                if mode != Mode::Agent
+                    && (is_test || base_counts.test_blocks > 0 || base_counts.assertions > 0)
+                    && has_added_test_waiver(tree.root_node(), content, lang, &changed.added_lines)
+                {
+                    waived_curr_file = true;
+                }
+            }
+
+            Ok(Some(FileErosionDelta {
+                base_path: base_path.to_owned(),
+                curr_path,
+                base_family: include_base
+                    .then_some(base_lang)
+                    .flatten()
+                    .map(LangFamily::from_lang),
+                curr_family: include_curr
+                    .then_some(curr_lang)
+                    .flatten()
+                    .map(LangFamily::from_lang),
+                base_counts,
+                curr_counts,
+                had_current: changed.current_content.is_some(),
+                waived_curr_file,
+            }))
+        })
+        .collect();
+
     // WHY: Bucket deltas per language family so another language cannot mask deleted assertions while same-language moves pass.
     let mut by_family: BTreeMap<LangFamily, FamilyDelta> = BTreeMap::new();
-
-    for changed in &diff.files {
-        let curr_path = normalize_rel_path(&changed.path);
-        let from_path = match &changed.kind {
-            FileChangeKind::Renamed { from } => Some(normalize_rel_path(from)),
-            _ => None,
-        };
-        let base_path = from_path.as_deref().unwrap_or(curr_path.as_str());
-
-        let curr_lang = GuardLang::from_path(Path::new(&curr_path));
-        let base_lang = GuardLang::from_path(Path::new(base_path));
-
-        let include_base = !exclude_set.is_match(base_path)
-            && base_lang.is_some_and(|lang| {
-                lang == GuardLang::Rust || GuardLang::is_test_path(base_path, lang)
-            });
-        let include_curr = !exclude_set.is_match(&curr_path)
-            && changed.kind != FileChangeKind::Deleted
-            && curr_lang.is_some_and(|lang| {
-                lang == GuardLang::Rust || GuardLang::is_test_path(&curr_path, lang)
-            });
-
-        if !include_base && !include_curr {
-            continue;
-        }
-
-        let mut base_counts = TestCounts::default();
-        if include_base
-            && let (Some(lang), Some(content)) = (base_lang, changed.base_content.as_deref())
-            && !is_generated_file(base_path, content)
+    for item in file_deltas?.into_iter().flatten() {
+        if item.waived_curr_file
+            && let Some(curr_family) = item.curr_family
         {
-            let tree = parser::parse_source(lang, content, base_path)?;
-            let is_test = GuardLang::is_test_path(base_path, lang);
-            base_counts = count_file_tests(tree.root_node(), content, lang, is_test);
+            by_family
+                .entry(curr_family)
+                .or_default()
+                .waiver_in_file
+                .insert(item.curr_path.clone());
         }
-
-        let mut curr_counts = TestCounts::default();
-        if include_curr
-            && let (Some(lang), Some(content)) = (curr_lang, changed.current_content.as_deref())
-            && !is_generated_file(&curr_path, content)
-        {
-            let tree = parser::parse_source(lang, content, &curr_path)?;
-            let is_test = GuardLang::is_test_path(&curr_path, lang);
-            curr_counts = count_file_tests(tree.root_node(), content, lang, is_test);
-            if mode != Mode::Agent
-                && (is_test || base_counts.test_blocks > 0 || base_counts.assertions > 0)
-                && has_added_test_waiver(tree.root_node(), content, lang, &changed.added_lines)
-                && let Some(curr_family) = curr_lang.map(LangFamily::from_lang)
-            {
-                by_family
-                    .entry(curr_family)
-                    .or_default()
-                    .waiver_in_file
-                    .insert(curr_path.clone());
-            }
-        }
-
-        let base_family = include_base
-            .then_some(base_lang)
-            .flatten()
-            .map(LangFamily::from_lang);
-        let curr_family = include_curr
-            .then_some(curr_lang)
-            .flatten()
-            .map(LangFamily::from_lang);
-
-        if let Some(fam) = base_family {
+        if let Some(fam) = item.base_family {
             let entry = by_family.entry(fam).or_default();
-            entry.total_base.test_blocks += base_counts.test_blocks;
-            entry.total_base.assertions += base_counts.assertions;
+            entry.total_base.test_blocks += item.base_counts.test_blocks;
+            entry.total_base.assertions += item.base_counts.assertions;
         }
-        if let Some(fam) = curr_family {
+        if let Some(fam) = item.curr_family {
             let entry = by_family.entry(fam).or_default();
-            entry.total_curr.test_blocks += curr_counts.test_blocks;
-            entry.total_curr.assertions += curr_counts.assertions;
+            entry.total_curr.test_blocks += item.curr_counts.test_blocks;
+            entry.total_curr.assertions += item.curr_counts.assertions;
         }
-
-        if let Some(fam) = base_family {
-            if curr_family == Some(fam) {
-                if curr_counts.test_blocks < base_counts.test_blocks
-                    || curr_counts.assertions < base_counts.assertions
+        if let Some(fam) = item.base_family {
+            if item.curr_family == Some(fam) {
+                if item.curr_counts.test_blocks < item.base_counts.test_blocks
+                    || item.curr_counts.assertions < item.base_counts.assertions
                 {
-                    let had_current = changed.current_content.is_some();
                     by_family
                         .entry(fam)
                         .or_default()
                         .shrinking
-                        .insert(curr_path, had_current);
+                        .insert(item.curr_path, item.had_current);
                 }
-            } else if base_counts.test_blocks > 0 || base_counts.assertions > 0 {
+            } else if item.base_counts.test_blocks > 0 || item.base_counts.assertions > 0 {
                 by_family
                     .entry(fam)
                     .or_default()
                     .shrinking
-                    .insert(base_path.to_owned(), false);
+                    .insert(item.base_path, false);
             }
         }
     }

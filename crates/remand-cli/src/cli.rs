@@ -10,8 +10,26 @@ use remand_core::config::{Mode, OutputFormat};
     about = "Agent-first static lint, format, and integrity gate for humans and agents"
 )]
 pub struct Cli {
+    /// Control progress output on stderr (`auto` uses TTY live view or plain milestones).
+    #[arg(long, value_enum, global = true, default_value_t = ProgressArg::Auto)]
+    pub progress: ProgressArg,
+    /// Stream live subprocess logs and detailed progress updates to stderr.
+    #[arg(short, long, global = true, conflicts_with = "quiet")]
+    pub verbose: bool,
+    /// Suppress all progress and milestone output on stderr.
+    #[arg(short, long, global = true, conflicts_with = "verbose")]
+    pub quiet: bool,
     #[command(subcommand)]
     pub command: Commands,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
+pub enum ProgressArg {
+    #[default]
+    Auto,
+    Tty,
+    Plain,
+    Never,
 }
 
 #[derive(Debug, Subcommand)]
@@ -367,5 +385,31 @@ mod tests {
         assert!(Cli::try_parse_from(["remand", "test"]).is_err());
         assert!(Cli::try_parse_from(["remand", "check", "--require-evidence"]).is_err());
         assert!(Cli::try_parse_from(["remand", "check", "--bogus-flag"]).is_err());
+
+        let verbose_before = match Cli::try_parse_from(["remand", "--verbose", "check"]) {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse --verbose before subcommand: {err}"),
+        };
+        assert!(verbose_before.verbose);
+        assert!(!verbose_before.quiet);
+        assert_eq!(verbose_before.progress, ProgressArg::Auto);
+
+        let verbose_after =
+            match Cli::try_parse_from(["remand", "check", "-v", "--progress", "plain"]) {
+                Ok(cli) => cli,
+                Err(err) => panic!("failed to parse -v --progress plain: {err}"),
+            };
+        assert!(verbose_after.verbose);
+        assert_eq!(verbose_after.progress, ProgressArg::Plain);
+
+        let quiet_fmt = match Cli::try_parse_from(["remand", "fmt", "-q"]) {
+            Ok(cli) => cli,
+            Err(err) => panic!("failed to parse fmt -q: {err}"),
+        };
+        assert!(quiet_fmt.quiet);
+        assert!(!quiet_fmt.verbose);
+
+        assert!(Cli::try_parse_from(["remand", "check", "-v", "-q"]).is_err());
+        assert!(Cli::try_parse_from(["remand", "check", "--progress", "invalid"]).is_err());
     }
 }

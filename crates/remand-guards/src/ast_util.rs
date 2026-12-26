@@ -196,10 +196,14 @@ fn has_preceding_cfg_test_attr(node: Node<'_>, source: &str) -> bool {
 fn has_inner_cfg_test_attr(container: Node<'_>, source: &str) -> bool {
     let mut cursor = container.walk();
     for child in container.children(&mut cursor) {
-        if child.kind() == "inner_attribute_item"
-            && is_cfg_test_attribute_text(node_text(child, source))
-        {
-            return true;
+        match child.kind() {
+            "inner_attribute_item" => {
+                if is_cfg_test_attribute_text(node_text(child, source)) {
+                    return true;
+                }
+            }
+            "{" | "line_comment" | "block_comment" => {}
+            _ => break,
         }
     }
     false

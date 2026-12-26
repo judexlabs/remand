@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use remand_core::catalog::{Engine, RuleCatalog};
 use remand_core::config::{CommentScope, RemandConfig, TsPreset};
@@ -188,7 +189,16 @@ fn ensure_cache_dir(repo_root: &Path) -> Result<PathBuf, AdapterError> {
     Ok(cache_dir)
 }
 
+static EPHEMERAL_WRITE_LOCK: Mutex<()> = Mutex::new(());
+
 fn write_atomic(path: &Path, contents: &str) -> Result<(), AdapterError> {
+    // WHY: Serialize writes so concurrent read-only lint/fmt threads on one stack never collide on persist.
+    let _guard = EPHEMERAL_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if std::fs::read_to_string(path).ok().as_deref() == Some(contents) {
+        return Ok(());
+    }
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|source| AdapterError::Io {
         path: path.to_path_buf(),

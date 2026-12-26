@@ -6,14 +6,18 @@ mod cmd_init;
 mod cmd_mcp;
 mod cmd_ratchet;
 mod cmd_tools;
+mod progress;
 mod runner;
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
 use cli::{Cli, Commands};
 use cmd_check::CheckOptions;
 use cmd_fmt::FmtOptions;
+use progress::{CliProgress, CliProgressConfig};
+use remand_core::progress::ProgressReporter;
 use runner::{EXIT_ERROR, EXIT_PASS, resolve_repo_root};
 
 fn main() -> ExitCode {
@@ -41,8 +45,17 @@ fn main() -> ExitCode {
     };
     let repo_root = resolve_repo_root(&cwd);
 
+    let force_silent = matches!(parsed.command, Commands::Mcp(_) | Commands::Explain(_));
+    let progress = CliProgress::stderr(CliProgressConfig {
+        mode: parsed.progress,
+        verbose: parsed.verbose,
+        quiet: parsed.quiet,
+        force_silent,
+    });
+    let reporter: Arc<dyn ProgressReporter> = progress.clone();
+
     let result = match parsed.command {
-        Commands::Check(args) => cmd_check::run_check(
+        Commands::Check(args) => cmd_check::run_check_with_progress(
             &repo_root,
             &CheckOptions {
                 mode: args.mode.map(Into::into),
@@ -57,8 +70,9 @@ fn main() -> ExitCode {
                 fix: args.fix,
                 offline: args.offline,
             },
+            &progress,
         ),
-        Commands::Lint(args) => cmd_check::run_check(
+        Commands::Lint(args) => cmd_check::run_check_with_progress(
             &repo_root,
             &CheckOptions {
                 mode: args.mode.map(Into::into),
@@ -73,8 +87,9 @@ fn main() -> ExitCode {
                 fix: args.fix,
                 offline: args.offline,
             },
+            &progress,
         ),
-        Commands::Fmt(args) => cmd_fmt::run_fmt(
+        Commands::Fmt(args) => cmd_fmt::run_fmt_with_progress(
             &repo_root,
             &FmtOptions {
                 check: args.check,
@@ -83,28 +98,42 @@ fn main() -> ExitCode {
                 format: args.format.into(),
                 offline: args.offline,
             },
+            &progress,
         ),
         Commands::Tools(args) => {
-            cmd_tools::run_tools(&repo_root, args.action, args.format).map(|(code, out)| {
-                println!("{out}");
-                code
-            })
-        }
-        Commands::Init(args) => {
-            cmd_init::run_init(&repo_root, &args.harness, args.preset, args.sync_tools).map(|out| {
-                println!("{out}");
-                EXIT_PASS
-            })
-        }
-        Commands::Ratchet(args) => {
-            cmd_ratchet::run_ratchet(&repo_root, args.action, args.mode.map(Into::into)).map(
+            cmd_tools::run_tools_with_progress(&repo_root, args.action, args.format, reporter).map(
                 |(code, out)| {
+                    progress.finish();
                     println!("{out}");
                     code
                 },
             )
         }
+        Commands::Init(args) => cmd_init::run_init_with_progress(
+            &repo_root,
+            &args.harness,
+            args.preset,
+            args.sync_tools,
+            reporter,
+        )
+        .map(|out| {
+            progress.finish();
+            println!("{out}");
+            EXIT_PASS
+        }),
+        Commands::Ratchet(args) => cmd_ratchet::run_ratchet_with_progress(
+            &repo_root,
+            args.action,
+            args.mode.map(Into::into),
+            reporter.as_ref(),
+        )
+        .map(|(code, out)| {
+            progress.finish();
+            println!("{out}");
+            code
+        }),
         Commands::Explain(args) => cmd_explain::run_explain(&args.rule_id).map(|out| {
+            progress.finish();
             println!("{out}");
             EXIT_PASS
         }),
@@ -116,6 +145,7 @@ fn main() -> ExitCode {
         }
     };
 
+    progress.finish();
     match result {
         Ok(code) => exit_code_from_i32(code),
         Err(err) => {

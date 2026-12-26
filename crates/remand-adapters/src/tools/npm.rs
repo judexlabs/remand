@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
 
 use remand_core::config::NpmClient;
+use remand_core::progress::{ProgressEvent, ProgressReporter};
 use serde_json::json;
 
 use super::ToolError;
 use super::registry::{NpmToolSpec, OXC_LOCK_PACKAGE_JSON, OXC_LOCK_PACKAGE_LOCK_JSON};
 use super::slot::is_exact_semver;
 use crate::process::{CommandRunner, CommandSpec};
+use crate::stream::run_spec_logged;
 
 pub const MIN_NODE_VERSION: (u64, u64, u64) = (22, 18, 0);
 
@@ -91,11 +93,12 @@ pub fn resolve_npm_client(
     }
 }
 
-pub fn install_npm_bundle(
+pub fn install_npm_bundle_with_progress(
     spec: &NpmToolSpec,
     preferred_client: NpmClient,
     staging_dir: &Path,
     runner: &dyn CommandRunner,
+    progress: &dyn ProgressReporter,
 ) -> Result<String, ToolError> {
     verify_node_version(runner, staging_dir, &spec.id)?;
     let client = resolve_npm_client(
@@ -155,17 +158,24 @@ pub fn install_npm_bundle(
     };
 
     let program = PathBuf::from(client_program(client));
-    let out = runner
-        .run(&CommandSpec {
-            program: program.clone(),
-            args,
-            cwd: staging_dir.to_path_buf(),
-            env: Vec::new(),
-        })
-        .map_err(|err| ToolError::InstallFailed {
+    let subcmd = args.first().map_or("install", String::as_str);
+    let task_id = format!("tool:{}", spec.id);
+    progress.emit(ProgressEvent::TaskUpdate {
+        id: task_id.clone(),
+        detail: format!("running {} {subcmd}...", program.display()),
+    });
+    let cmd_spec = CommandSpec {
+        program: program.clone(),
+        args,
+        cwd: staging_dir.to_path_buf(),
+        env: Vec::new(),
+    };
+    let out = run_spec_logged(runner, progress, &task_id, &spec.id, &cmd_spec).map_err(|err| {
+        ToolError::InstallFailed {
             tool: spec.id.clone(),
             detail: format!("failed to run `{}`: {err}", program.display()),
-        })?;
+        }
+    })?;
     if out.status != 0 {
         let detail = if !out.stderr.trim().is_empty() {
             out.stderr.trim()

@@ -1,12 +1,18 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 use remand_core::catalog::Domain;
-use remand_core::config::CustomLintConfig;
+use remand_core::config::{CustomLanguageConfig, CustomLintConfig};
 use remand_core::diagnostic::Diagnostic;
 use serde_json::Value;
 
-use crate::process::{AdapterDiagnosticInput, adapter_diagnostic, normalize_diag_path};
+use crate::DetectedStack;
+use crate::process::{
+    AdapterDiagnosticInput, adapter_diagnostic, normalize_diag_path, path_to_posix,
+    truncate_snippet,
+};
+
+const MAX_SNIPPET_CHARS: usize = 240;
 
 const GENERIC_JSON_ARRAY_KEYS: &[&str] = &[
     "diagnostics",
@@ -391,4 +397,62 @@ fn usize_field(value: &Value, keys: &[&str]) -> Option<usize> {
     keys.iter()
         .find_map(|k| value.get(*k).and_then(Value::as_u64))
         .and_then(|n| usize::try_from(n).ok())
+}
+
+pub(crate) fn has_changed_manifest_in_scope(
+    stack: &DetectedStack,
+    files: &[PathBuf],
+    manifests: &[String],
+) -> bool {
+    let scope_prefix = format!("{}/", stack.scope);
+    files.iter().any(|path| {
+        let rel = if path.is_absolute() {
+            let Ok(stripped) = path.strip_prefix(&stack.root) else {
+                return false;
+            };
+            path_to_posix(stripped)
+        } else {
+            let norm = path_to_posix(path);
+            if stack.scope == "." {
+                norm
+            } else if let Some(rest) = norm.strip_prefix(&scope_prefix) {
+                rest.to_owned()
+            } else {
+                return false;
+            }
+        };
+        let file_name = rel.rsplit('/').next().unwrap_or(&rel);
+        manifests.iter().any(|m| m == file_name || m == &rel)
+    })
+}
+
+pub(crate) fn summarize_output(stdout: &str, stderr: &str) -> String {
+    if !stderr.trim().is_empty() {
+        truncate_snippet(stderr, MAX_SNIPPET_CHARS)
+    } else if !stdout.trim().is_empty() {
+        truncate_snippet(stdout, MAX_SNIPPET_CHARS)
+    } else {
+        "no output captured".to_owned()
+    }
+}
+
+pub(crate) fn format_fix_command_display(
+    command: &[String],
+    lang_cfg: &CustomLanguageConfig,
+    lang_id: &str,
+) -> String {
+    let bin_name = lang_cfg
+        .tool
+        .as_ref()
+        .map(|t| t.bin.as_str())
+        .unwrap_or(lang_id);
+    command
+        .iter()
+        .map(|tok| match tok.as_str() {
+            "{bin}" => bin_name,
+            "{files}" => ".",
+            other => other,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }

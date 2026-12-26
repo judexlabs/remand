@@ -62,9 +62,10 @@ pub(crate) fn resolve_cache_root_with_env(
     PathBuf::from(".remand").join("tools")
 }
 
-pub(crate) fn acquire_slot_lock(
+pub(crate) fn acquire_slot_lock_with_wait_notice(
     tool_dir: &Path,
     lock_path: &Path,
+    on_wait: impl FnOnce(),
 ) -> Result<std::fs::File, ToolError> {
     std::fs::create_dir_all(tool_dir).map_err(|source| ToolError::Io {
         path: tool_dir.to_path_buf(),
@@ -80,11 +81,28 @@ pub(crate) fn acquire_slot_lock(
             path: lock_path.to_path_buf(),
             source,
         })?;
+    match file.try_lock_exclusive() {
+        Ok(()) => return Ok(file),
+        Err(err) if is_lock_contended(&err) => {
+            on_wait();
+        }
+        Err(source) => {
+            return Err(ToolError::Io {
+                path: lock_path.to_path_buf(),
+                source,
+            });
+        }
+    }
     file.lock_exclusive().map_err(|source| ToolError::Io {
         path: lock_path.to_path_buf(),
         source,
     })?;
     Ok(file)
+}
+
+fn is_lock_contended(err: &std::io::Error) -> bool {
+    err.kind() == ErrorKind::WouldBlock
+        || (cfg!(windows) && err.raw_os_error() == fs2::lock_contended_error().raw_os_error())
 }
 
 pub(crate) fn read_ready_resolution(
@@ -323,14 +341,14 @@ pub(crate) fn collect_active_slots_for_config(
         ids.push(super::ToolId::Custom(name.clone()));
     }
     for id in ids {
-        match super::resolve_plan(&id, config) {
-            Ok(super::ToolPlan::Binary(spec)) => {
+        match super::registry::resolve_plan(&id, config) {
+            Ok(super::registry::ToolPlan::Binary(spec)) => {
                 active.insert(cache_root.join("binary").join(spec.id).join(spec.slot_key));
             }
-            Ok(super::ToolPlan::Npm(spec)) => {
+            Ok(super::registry::ToolPlan::Npm(spec)) => {
                 active.insert(cache_root.join("npm").join(spec.id).join(spec.slot_key));
             }
-            Ok(super::ToolPlan::System { .. }) | Err(_) => {}
+            Ok(super::registry::ToolPlan::System { .. }) | Err(_) => {}
         }
     }
     active

@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::Arc;
 
 use remand_adapters::tools::{SystemToolProvisioner, ToolProvisioner};
 use remand_adapters::{detect_stacks, required_tools_for_stacks};
 use remand_core::config::{CONFIG_FILE_NAME, RemandConfig, load_config};
+use remand_core::progress::ProgressReporter;
 
 use crate::cli::{HarnessArg, PresetArg};
 use crate::runner::CliError;
@@ -28,13 +30,30 @@ const AGENT_CONTRACT_BODY: &str = "\
 - Run `remand explain <RULE_ID>` for remediation details.
 ";
 
+#[cfg(test)]
 pub fn run_init(
     repo_root: &Path,
     harnesses: &[HarnessArg],
     preset: PresetArg,
     sync_tools: bool,
 ) -> Result<String, CliError> {
-    let provisioner = SystemToolProvisioner::new();
+    run_init_with_progress(
+        repo_root,
+        harnesses,
+        preset,
+        sync_tools,
+        Arc::new(remand_core::progress::NoopProgress),
+    )
+}
+
+pub fn run_init_with_progress(
+    repo_root: &Path,
+    harnesses: &[HarnessArg],
+    preset: PresetArg,
+    sync_tools: bool,
+    progress: Arc<dyn ProgressReporter>,
+) -> Result<String, CliError> {
+    let provisioner = SystemToolProvisioner::new().with_progress(progress);
     run_init_with(repo_root, harnesses, preset, sync_tools, &provisioner)
 }
 

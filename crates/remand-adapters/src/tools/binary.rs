@@ -1,7 +1,9 @@
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use remand_core::progress::{ProgressEvent, ProgressReporter, format_bytes};
 use ring::rand::SecureRandom as _;
 use rustls::SignatureScheme;
 use rustls::crypto::{
@@ -20,6 +22,9 @@ use super::archive::{
 use super::registry::{ArchiveKind, BinaryToolSpec};
 
 const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+const DOWNLOAD_CHUNK_BYTES: usize = 32 * 1024;
+const PROGRESS_BYTE_STEP: u64 = 256 * 1024;
+const PROGRESS_TIME_STEP: Duration = Duration::from_millis(100);
 
 #[derive(Debug)]
 struct RingBackend;
@@ -116,6 +121,15 @@ fn ring_crypto_provider() -> CryptoProvider {
 
 pub trait BinaryFetcher: Send + Sync {
     fn fetch(&self, url: &str) -> Result<Vec<u8>, ToolError>;
+
+    fn fetch_with_progress(
+        &self,
+        url: &str,
+        on_progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, ToolError> {
+        let _ = on_progress;
+        self.fetch(url)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -157,6 +171,79 @@ impl BinaryFetcher for UreqBinaryFetcher {
                 detail: format!("failed to read download body: {err}"),
             })
     }
+
+    fn fetch_with_progress(
+        &self,
+        url: &str,
+        on_progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, ToolError> {
+        let agent = self.build_agent();
+        let mut response = agent
+            .get(url)
+            .call()
+            .map_err(|err| ToolError::InstallFailed {
+                tool: url.to_owned(),
+                detail: format!("download failed: {err}"),
+            })?;
+        let total = response
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        if let Some(len) = total
+            && len > MAX_DOWNLOAD_BYTES
+        {
+            return Err(ToolError::InstallFailed {
+                tool: url.to_owned(),
+                detail: format!(
+                    "download exceeds maximum allowed size ({MAX_DOWNLOAD_BYTES} bytes)"
+                ),
+            });
+        }
+
+        let mut reader = response.body_mut().as_reader();
+        let mut out = total
+            .and_then(|n| usize::try_from(n).ok())
+            .map_or_else(Vec::new, |cap| Vec::with_capacity(cap.min(8 * 1024 * 1024)));
+        let mut chunk = [0u8; DOWNLOAD_CHUNK_BYTES];
+        let mut downloaded = 0u64;
+        let mut last_bytes = 0u64;
+        let mut last_report = Instant::now();
+        on_progress(0, total);
+
+        loop {
+            let n = match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) => {
+                    return Err(ToolError::InstallFailed {
+                        tool: url.to_owned(),
+                        detail: format!("failed to read download body: {err}"),
+                    });
+                }
+            };
+            downloaded = downloaded.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+            if downloaded > MAX_DOWNLOAD_BYTES {
+                return Err(ToolError::InstallFailed {
+                    tool: url.to_owned(),
+                    detail: format!(
+                        "download exceeds maximum allowed size ({MAX_DOWNLOAD_BYTES} bytes)"
+                    ),
+                });
+            }
+            out.extend_from_slice(&chunk[..n]);
+            if downloaded.saturating_sub(last_bytes) >= PROGRESS_BYTE_STEP
+                || last_report.elapsed() >= PROGRESS_TIME_STEP
+            {
+                last_bytes = downloaded;
+                last_report = Instant::now();
+                on_progress(downloaded, total);
+            }
+        }
+        on_progress(downloaded, total);
+        Ok(out)
+    }
 }
 
 pub fn verify_sha256_hex(bytes: &[u8], expected_hex: &str, tool: &str) -> Result<(), ToolError> {
@@ -191,14 +278,39 @@ pub fn verify_sha256_hex(bytes: &[u8], expected_hex: &str, tool: &str) -> Result
     Ok(())
 }
 
-pub fn install_binary_bundle(
+pub fn install_binary_bundle_with_progress(
     spec: &BinaryToolSpec,
     staging_dir: &Path,
     fetcher: &dyn BinaryFetcher,
+    progress: &dyn ProgressReporter,
 ) -> Result<String, ToolError> {
-    let bytes = fetcher.fetch(&spec.url)?;
+    let task_id = format!("tool:{}", spec.id);
+    progress.emit(ProgressEvent::TaskUpdate {
+        id: task_id.clone(),
+        detail: "downloading...".to_owned(),
+    });
+    let bytes = fetcher.fetch_with_progress(&spec.url, &mut |done, total| {
+        let detail = match total {
+            Some(len) if len > 0 => {
+                format!("downloading {} / {}", format_bytes(done), format_bytes(len))
+            }
+            _ => format!("downloading {}", format_bytes(done)),
+        };
+        progress.emit(ProgressEvent::TaskUpdate {
+            id: task_id.clone(),
+            detail,
+        });
+    })?;
+    progress.emit(ProgressEvent::TaskUpdate {
+        id: task_id.clone(),
+        detail: "verifying SHA-256".to_owned(),
+    });
     verify_sha256_hex(&bytes, &spec.sha256, &spec.id)?;
 
+    progress.emit(ProgressEvent::TaskUpdate {
+        id: task_id,
+        detail: "extracting archive".to_owned(),
+    });
     match spec.archive {
         ArchiveKind::TarGz => extract_tar_gz_safe(&bytes, staging_dir, &spec.id)?,
         ArchiveKind::Zip => extract_zip_safe(&bytes, staging_dir, &spec.id)?,

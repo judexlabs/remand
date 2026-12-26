@@ -5,19 +5,36 @@ use std::path::Path;
 use remand_core::config::{CONFIG_FILE_NAME, Mode, OutputFormat, RemandConfig, load_config};
 use remand_core::diagnostic::{Diagnostic, Verdict};
 use remand_core::diff::DiffSnapshot;
+use remand_core::progress::{ProgressEvent, ProgressReporter};
 use remand_core::ratchet::{
-    RatchetReport, evaluate_entropy_and_ratchets, snapshot_ratchet_baselines, sync_ratchet_downward,
+    RatchetReport, evaluate_entropy_and_ratchets_with_progress, snapshot_ratchet_baselines,
+    sync_ratchet_downward,
 };
 use remand_core::render::render_verdict;
-use remand_guards::{GuardRunOptions, run_guards};
+use remand_guards::{GuardRunOptions, run_guards_with_progress};
 
 use crate::cli::RatchetAction;
 use crate::runner::{CliError, EXIT_ESCALATE, EXIT_FAIL, EXIT_PASS, resolve_mode};
 
+#[cfg(test)]
 pub fn run_ratchet(
     repo_root: &Path,
     action: RatchetAction,
     explicit_mode: Option<Mode>,
+) -> Result<(i32, String), CliError> {
+    run_ratchet_with_progress(
+        repo_root,
+        action,
+        explicit_mode,
+        &remand_core::progress::NoopProgress,
+    )
+}
+
+pub fn run_ratchet_with_progress(
+    repo_root: &Path,
+    action: RatchetAction,
+    explicit_mode: Option<Mode>,
+    progress: &dyn ProgressReporter,
 ) -> Result<(i32, String), CliError> {
     let config = load_config(repo_root)?;
     let mode = resolve_mode(explicit_mode, config.gate.default_mode);
@@ -45,7 +62,7 @@ pub fn run_ratchet(
         return Ok((EXIT_ESCALATE, rendered));
     }
 
-    let report = collect_ratchet_report(repo_root, &config, mode)?;
+    let report = collect_ratchet_report(repo_root, &config, mode, progress)?;
     match action {
         RatchetAction::Status => Ok(format_status(&report, config.gate.max_issues, mode)),
         RatchetAction::Sync => apply_sync(repo_root, &report),
@@ -57,6 +74,7 @@ fn collect_ratchet_report(
     repo_root: &Path,
     config: &RemandConfig,
     mode: Mode,
+    progress: &dyn ProgressReporter,
 ) -> Result<RatchetReport, CliError> {
     let empty_diff = DiffSnapshot {
         repo_root: repo_root.to_path_buf(),
@@ -64,7 +82,11 @@ fn collect_ratchet_report(
         has_head: false,
         files: Vec::new(),
     };
-    let guard_out = run_guards(
+    progress.emit(ProgressEvent::TaskStart {
+        id: "guards".to_owned(),
+        label: "run tree-sitter guards".to_owned(),
+    });
+    let guard_out = run_guards_with_progress(
         repo_root,
         config,
         &empty_diff,
@@ -73,12 +95,35 @@ fn collect_ratchet_report(
             suppress_ts_rules: HashSet::new(),
             fast_diff_only: false,
         },
+        progress,
     )?;
-    Ok(evaluate_entropy_and_ratchets(
+    progress.emit(ProgressEvent::TaskFinish {
+        id: "guards".to_owned(),
+        summary: if guard_out.diagnostics.len() == 1 {
+            "1 issue".to_owned()
+        } else {
+            format!("{} issues", guard_out.diagnostics.len())
+        },
+    });
+    progress.emit(ProgressEvent::TaskStart {
+        id: "ratchet".to_owned(),
+        label: "evaluate entropy ratchets".to_owned(),
+    });
+    let report = evaluate_entropy_and_ratchets_with_progress(
         repo_root,
         config,
         &guard_out.ratchet_counts,
-    )?)
+        progress,
+    )?;
+    progress.emit(ProgressEvent::TaskFinish {
+        id: "ratchet".to_owned(),
+        summary: if report.diagnostics.len() == 1 {
+            "1 issue".to_owned()
+        } else {
+            format!("{} issues", report.diagnostics.len())
+        },
+    });
+    Ok(report)
 }
 
 fn format_status(report: &RatchetReport, max_issues: usize, mode: Mode) -> (i32, String) {

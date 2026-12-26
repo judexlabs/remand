@@ -387,3 +387,64 @@ fn install_err(tool: &str, detail: &str) -> ToolError {
         detail: detail.to_owned(),
     }
 }
+
+pub(crate) enum ToolPlan {
+    System { tool_id: String, bin: String },
+    Binary(BinaryToolSpec),
+    Npm(NpmToolSpec),
+}
+
+pub(crate) fn resolve_plan(
+    id: &super::ToolId,
+    config: &RemandConfig,
+) -> Result<ToolPlan, ToolError> {
+    match id {
+        super::ToolId::Oxc { type_aware } => {
+            Ok(ToolPlan::Npm(resolve_oxc_spec(config, *type_aware)?))
+        }
+        super::ToolId::Ruff => Ok(ToolPlan::Binary(resolve_builtin_binary_spec(
+            "ruff",
+            config,
+            current_target(),
+        )?)),
+        super::ToolId::GolangciLint => Ok(ToolPlan::Binary(resolve_builtin_binary_spec(
+            "golangci-lint",
+            config,
+            current_target(),
+        )?)),
+        super::ToolId::Cargo => Ok(ToolPlan::System {
+            tool_id: "cargo".to_owned(),
+            bin: "cargo".to_owned(),
+        }),
+        super::ToolId::Gofmt => Ok(ToolPlan::System {
+            tool_id: "gofmt".to_owned(),
+            bin: "gofmt".to_owned(),
+        }),
+        super::ToolId::Custom(name) => {
+            super::slot::validate_tool_id_segment(name)?;
+            let lang =
+                config
+                    .languages
+                    .custom
+                    .get(name)
+                    .ok_or_else(|| ToolError::InstallFailed {
+                        tool: name.clone(),
+                        detail: format!("custom language `{name}` is not configured"),
+                    })?;
+            let tool = lang.tool.as_ref().ok_or_else(|| ToolError::InstallFailed {
+                tool: name.clone(),
+                detail: format!("custom language `{name}` has no `[languages.{name}.tool]`"),
+            })?;
+            match tool.provider {
+                CustomToolProvider::System => Ok(ToolPlan::System {
+                    tool_id: name.clone(),
+                    bin: tool.bin.clone(),
+                }),
+                CustomToolProvider::Binary => {
+                    Ok(ToolPlan::Binary(resolve_custom_binary_spec(name, tool)?))
+                }
+                CustomToolProvider::Npm => Ok(ToolPlan::Npm(resolve_custom_npm_spec(name, tool)?)),
+            }
+        }
+    }
+}

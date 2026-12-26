@@ -39,6 +39,14 @@ pub enum ProcessError {
 
 pub trait CommandRunner: Send + Sync {
     fn run(&self, spec: &CommandSpec) -> Result<CommandOutput, ProcessError>;
+    fn run_streaming(
+        &self,
+        spec: &CommandSpec,
+        on_stderr_line: &mut dyn FnMut(&str),
+    ) -> Result<CommandOutput, ProcessError> {
+        let _ = on_stderr_line;
+        self.run(spec)
+    }
     fn exists(&self, program: &Path, cwd: &Path) -> bool;
 }
 
@@ -66,6 +74,14 @@ impl CommandRunner for SystemCommandRunner {
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
+    }
+
+    fn run_streaming(
+        &self,
+        spec: &CommandSpec,
+        on_stderr_line: &mut dyn FnMut(&str),
+    ) -> Result<CommandOutput, ProcessError> {
+        crate::stream::run_command_streaming(spec, on_stderr_line)
     }
 
     fn exists(&self, program: &Path, cwd: &Path) -> bool {

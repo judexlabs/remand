@@ -1,27 +1,31 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use remand_core::catalog::Domain;
 use remand_core::config::{
     CustomFmtCheckFormat, CustomLanguageConfig, CustomLintConfig, CustomLintFormat, RemandConfig,
 };
 use remand_core::diagnostic::Diagnostic;
+use remand_core::progress::{NoopProgress, ProgressReporter};
 
 pub use crate::custom_parse::{
     CustomDiagDefaults, parse_generic_json_diagnostics, parse_regex_diagnostics,
     parse_sarif_diagnostics,
 };
+use crate::custom_parse::{
+    format_fix_command_display, has_changed_manifest_in_scope, summarize_output,
+};
 use crate::process::{
     AdapterDiagnosticInput, ChangedScope, CommandOutput, CommandRunner, CommandSpec,
     SystemCommandRunner, adapter_diagnostic, changed_scope_for_stack, chunk_paths_for_argv,
-    format_diagnostic, normalize_diag_path, path_to_posix, tool_crash_diagnostic, truncate_snippet,
+    format_diagnostic, normalize_diag_path, tool_crash_diagnostic,
 };
+use crate::stream::run_spec_logged;
 use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner};
 use crate::{
     AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
     build_ignore_set, filter_non_ignored_targets, tool_error_diagnostics, walk_stack_files,
 };
-
-const MAX_SNIPPET_CHARS: usize = 240;
 
 pub struct CustomLanguageAdapter<
     R: CommandRunner = SystemCommandRunner,
@@ -30,6 +34,7 @@ pub struct CustomLanguageAdapter<
     language_id: String,
     runner: R,
     tools: P,
+    progress: Arc<dyn ProgressReporter>,
 }
 
 impl CustomLanguageAdapter<SystemCommandRunner, SystemToolProvisioner> {
@@ -48,7 +53,13 @@ impl<R: CommandRunner, P: ToolProvisioner> CustomLanguageAdapter<R, P> {
             language_id: language_id.into(),
             runner,
             tools,
+            progress: Arc::new(NoopProgress),
         }
+    }
+
+    pub fn with_progress(mut self, progress: Arc<dyn ProgressReporter>) -> Self {
+        self.progress = progress;
+        self
     }
 
     pub fn runner(&self) -> &R {
@@ -81,38 +92,41 @@ impl<R: CommandRunner, P: ToolProvisioner> CustomLanguageAdapter<R, P> {
 
     fn run_template_batches<F>(
         &self,
-        template: &[String],
-        bin_path: Option<&Path>,
-        stack: &DetectedStack,
-        repo_root: &Path,
-        targets: &[String],
+        req: &BatchRequest<'_>,
         mut handle_output: F,
     ) -> Vec<Diagnostic>
     where
         F: FnMut(&CommandOutput, &mut Vec<Diagnostic>),
     {
-        let has_files_token = template.iter().any(|tok| tok == "{files}");
+        let has_files_token = req.template.iter().any(|tok| tok == "{files}");
         let chunks = if has_files_token {
-            chunk_paths_for_argv(targets, MAX_ARGV_BYTES)
+            chunk_paths_for_argv(req.targets, MAX_ARGV_BYTES)
         } else {
             vec![Vec::new()]
         };
+        let task_id = format!("{}:{}:{}", self.language_id, req.stack.scope, req.phase);
 
         let mut diagnostics = Vec::new();
         for chunk in &chunks {
             match build_command_spec(
-                template,
-                bin_path,
-                stack,
-                repo_root,
+                req.template,
+                req.bin_path,
+                req.stack,
+                req.repo_root,
                 chunk,
                 &self.language_id,
             ) {
-                Ok(spec) => match self.runner.run(&spec) {
+                Ok(spec) => match run_spec_logged(
+                    &self.runner,
+                    self.progress.as_ref(),
+                    &task_id,
+                    &self.language_id,
+                    &spec,
+                ) {
                     Ok(out) => handle_output(&out, &mut diagnostics),
                     Err(err) => diagnostics.push(tool_crash_diagnostic(
                         &self.language_id,
-                        &stack.scope,
+                        &req.stack.scope,
                         -1,
                         "",
                         &err.to_string(),
@@ -127,6 +141,15 @@ impl<R: CommandRunner, P: ToolProvisioner> CustomLanguageAdapter<R, P> {
         }
         diagnostics
     }
+}
+
+struct BatchRequest<'a> {
+    template: &'a [String],
+    bin_path: Option<&'a Path>,
+    stack: &'a DetectedStack,
+    repo_root: &'a Path,
+    targets: &'a [String],
+    phase: &'a str,
 }
 
 impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for CustomLanguageAdapter<R, P> {
@@ -166,16 +189,17 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for CustomLanguageAda
             &lint.command
         };
         let defaults = CustomDiagDefaults::from_lint_config(&self.language_id, lint);
-        let diagnostics = self.run_template_batches(
+        let req = BatchRequest {
             template,
-            bin_path.as_deref(),
+            bin_path: bin_path.as_deref(),
             stack,
-            opts.repo_root,
-            &targets,
-            |out, diags| {
-                handle_lint_output(&self.language_id, lint, &defaults, out, stack, diags);
-            },
-        );
+            repo_root: opts.repo_root,
+            targets: &targets,
+            phase: "lint",
+        };
+        let diagnostics = self.run_template_batches(&req, |out, diags| {
+            handle_lint_output(&self.language_id, lint, &defaults, out, stack, diags);
+        });
         AdapterCheckOutput {
             diagnostics,
             ..AdapterCheckOutput::default()
@@ -220,14 +244,15 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for CustomLanguageAda
             fix_cmd_display: &fix_cmd_display,
             stack,
         };
-        self.run_template_batches(
+        let req = BatchRequest {
             template,
-            bin_path.as_deref(),
+            bin_path: bin_path.as_deref(),
             stack,
-            opts.repo_root,
-            &targets,
-            |out, diags| handle_fmt_output(&ctx, out, diags),
-        )
+            repo_root: opts.repo_root,
+            targets: &targets,
+            phase: "fmt",
+        };
+        self.run_template_batches(&req, |out, diags| handle_fmt_output(&ctx, out, diags))
     }
 }
 
@@ -384,33 +409,6 @@ fn resolve_targets(
     }
 }
 
-fn has_changed_manifest_in_scope(
-    stack: &DetectedStack,
-    files: &[PathBuf],
-    manifests: &[String],
-) -> bool {
-    let scope_prefix = format!("{}/", stack.scope);
-    files.iter().any(|path| {
-        let rel = if path.is_absolute() {
-            let Ok(stripped) = path.strip_prefix(&stack.root) else {
-                return false;
-            };
-            path_to_posix(stripped)
-        } else {
-            let norm = path_to_posix(path);
-            if stack.scope == "." {
-                norm
-            } else if let Some(rest) = norm.strip_prefix(&scope_prefix) {
-                rest.to_owned()
-            } else {
-                return false;
-            }
-        };
-        let file_name = rel.rsplit('/').next().unwrap_or(&rel);
-        manifests.iter().any(|m| m == file_name || m == &rel)
-    })
-}
-
 fn build_command_spec(
     template: &[String],
     bin_path: Option<&Path>,
@@ -464,35 +462,4 @@ fn build_command_spec(
         cwd: stack.root.clone(),
         env: Vec::new(),
     })
-}
-
-fn summarize_output(stdout: &str, stderr: &str) -> String {
-    if !stderr.trim().is_empty() {
-        truncate_snippet(stderr, MAX_SNIPPET_CHARS)
-    } else if !stdout.trim().is_empty() {
-        truncate_snippet(stdout, MAX_SNIPPET_CHARS)
-    } else {
-        "no output captured".to_owned()
-    }
-}
-
-fn format_fix_command_display(
-    command: &[String],
-    lang_cfg: &CustomLanguageConfig,
-    lang_id: &str,
-) -> String {
-    let bin_name = lang_cfg
-        .tool
-        .as_ref()
-        .map(|t| t.bin.as_str())
-        .unwrap_or(lang_id);
-    command
-        .iter()
-        .map(|tok| match tok.as_str() {
-            "{bin}" => bin_name,
-            "{files}" => ".",
-            other => other,
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }

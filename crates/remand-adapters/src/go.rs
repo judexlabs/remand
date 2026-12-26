@@ -1,14 +1,17 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use remand_core::catalog::Domain;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
+use remand_core::progress::{NoopProgress, ProgressReporter};
 
 use crate::process::{
-    AdapterDiagnosticInput, ChangedScope, CommandRunner, SystemCommandRunner, adapter_diagnostic,
-    changed_scope_for_stack, chunk_paths_for_argv, format_diagnostic, normalize_diag_path,
-    run_spec, tool_crash_diagnostic,
+    AdapterDiagnosticInput, ChangedScope, CommandRunner, CommandSpec, SystemCommandRunner,
+    adapter_diagnostic, changed_scope_for_stack, chunk_paths_for_argv, format_diagnostic,
+    normalize_diag_path, tool_crash_diagnostic,
 };
+use crate::stream::run_spec_logged;
 use crate::tools::{SystemToolProvisioner, ToolError, ToolId, ToolProvisioner};
 use crate::{
     AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
@@ -23,6 +26,7 @@ pub struct GoAdapter<
 > {
     runner: R,
     tools: P,
+    progress: Arc<dyn ProgressReporter>,
 }
 
 impl Default for GoAdapter<SystemCommandRunner, SystemToolProvisioner> {
@@ -36,13 +40,23 @@ impl GoAdapter<SystemCommandRunner, SystemToolProvisioner> {
         Self {
             runner: SystemCommandRunner,
             tools: SystemToolProvisioner::new(),
+            progress: Arc::new(NoopProgress),
         }
     }
 }
 
 impl<R: CommandRunner, P: ToolProvisioner> GoAdapter<R, P> {
     pub fn with_runner_and_tools(runner: R, tools: P) -> Self {
-        Self { runner, tools }
+        Self {
+            runner,
+            tools,
+            progress: Arc::new(NoopProgress),
+        }
+    }
+
+    pub fn with_progress(mut self, progress: Arc<dyn ProgressReporter>) -> Self {
+        self.progress = progress;
+        self
     }
 
     pub fn runner(&self) -> &R {
@@ -54,11 +68,19 @@ impl<R: CommandRunner, P: ToolProvisioner> GoAdapter<R, P> {
     }
 
     fn run_go_vet(&self, stack: &DetectedStack) -> Vec<Diagnostic> {
-        match run_spec(
+        let task_id = format!("go:{}:lint", stack.scope);
+        let spec = CommandSpec {
+            program: PathBuf::from("go"),
+            args: vec!["vet".to_owned(), "./...".to_owned()],
+            cwd: stack.root.clone(),
+            env: Vec::new(),
+        };
+        match run_spec_logged(
             &self.runner,
-            PathBuf::from("go"),
-            vec!["vet".to_owned(), "./...".to_owned()],
-            &stack.root,
+            self.progress.as_ref(),
+            &task_id,
+            "go vet",
+            &spec,
         ) {
             Ok(out) if out.status == 0 => Vec::new(),
             Ok(out) => parse_go_vet_output(
@@ -111,7 +133,20 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for GoAdapter<R, P> {
                 if opts.fix {
                     args.push("--fix".to_owned());
                 }
-                match run_spec(&self.runner, tool.bin_path, args, &stack.root) {
+                let task_id = format!("go:{}:lint", stack.scope);
+                let spec = CommandSpec {
+                    program: tool.bin_path,
+                    args,
+                    cwd: stack.root.clone(),
+                    env: Vec::new(),
+                };
+                match run_spec_logged(
+                    &self.runner,
+                    self.progress.as_ref(),
+                    &task_id,
+                    "golangci-lint",
+                    &spec,
+                ) {
                     Ok(out) => {
                         match parse_golangci_lint_json(&out.stdout, &stack.root, &stack.scope) {
                             Ok(list) if !list.is_empty() || out.status == 0 => list,
@@ -196,13 +231,26 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for GoAdapter<R, P> {
         };
 
         let mode_flag = if check_only { "-l" } else { "-w" };
+        let task_id = format!("go:{}:fmt", stack.scope);
         let mut diagnostics = Vec::new();
         for chunk in chunk_paths_for_argv(&targets, MAX_ARGV_BYTES) {
             let mut args = Vec::with_capacity(chunk.len().saturating_add(1));
             args.push(mode_flag.to_owned());
             args.extend(chunk);
 
-            match run_spec(&self.runner, gofmt_tool.bin_path.clone(), args, &stack.root) {
+            let spec = CommandSpec {
+                program: gofmt_tool.bin_path.clone(),
+                args,
+                cwd: stack.root.clone(),
+                env: Vec::new(),
+            };
+            match run_spec_logged(
+                &self.runner,
+                self.progress.as_ref(),
+                &task_id,
+                "gofmt",
+                &spec,
+            ) {
                 Ok(out) if out.status != 0 => diagnostics.push(tool_crash_diagnostic(
                     "gofmt",
                     &stack.scope,

@@ -1,15 +1,22 @@
 use std::collections::BTreeMap;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
 
 use super::{RatchetError, TABLE_MAX_FILE_LINES, TABLE_MAX_FILES_PER_DIR};
+use crate::progress::{ProgressEvent, ProgressReporter};
+
+const ALWAYS_PRUNED_DIRS: &[&str] = &[".git", ".remand", "node_modules", ".venv", "__pycache__"];
+const MAX_SCAN_WORKERS: usize = 8;
+const PROGRESS_STEP: usize = 64;
 
 pub(super) fn scan_entropy_counts(
     repo_root: &Path,
     ignore_globs: &[String],
     extra_extensions: &[String],
+    progress: &dyn ProgressReporter,
 ) -> Result<BTreeMap<String, BTreeMap<String, usize>>, RatchetError> {
     let exclude_set = build_exclude_globset(ignore_globs)?;
     let mut walker = WalkBuilder::new(repo_root);
@@ -23,6 +30,7 @@ pub(super) fn scan_entropy_counts(
         .require_git(false);
 
     let root_owned = repo_root.to_path_buf();
+    let dir_exclude = exclude_set.clone();
     walker.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
@@ -31,14 +39,13 @@ pub(super) fn scan_entropy_counts(
             return true;
         };
         let rel_norm = path_to_posix(rel);
-        rel_norm != ".git"
-            && !rel_norm.starts_with(".git/")
-            && rel_norm != ".remand"
-            && !rel_norm.starts_with(".remand/")
+        if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+            return !is_prunable_dir(&rel_norm, &dir_exclude);
+        }
+        true
     });
 
-    let mut file_lines = BTreeMap::new();
-    let mut dir_files: BTreeMap<String, usize> = BTreeMap::new();
+    let mut candidates: Vec<(String, PathBuf)> = Vec::new();
     for result in walker.build() {
         let entry = result.map_err(|source| RatchetError::Walk {
             path: repo_root.to_path_buf(),
@@ -57,20 +64,21 @@ pub(super) fn scan_entropy_counts(
         {
             continue;
         }
-        let bytes = std::fs::read(entry.path()).map_err(|source| RatchetError::Io {
-            path: entry.path().to_path_buf(),
-            source,
-        })?;
-        if bytes.contains(&0) {
-            continue;
-        }
-        let Ok(content) = String::from_utf8(bytes) else {
-            continue;
-        };
-        if is_generated_file(&rel_norm, &content) {
-            continue;
-        }
-        file_lines.insert(rel_norm.clone(), content.lines().count());
+        candidates.push((rel_norm, entry.into_path()));
+    }
+
+    let total = candidates.len();
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(4)
+        .clamp(1, MAX_SCAN_WORKERS);
+    let done = AtomicUsize::new(0);
+    let counted = count_candidates_parallel(&candidates, workers, total, &done, progress)?;
+
+    let mut file_lines = BTreeMap::new();
+    let mut dir_files: BTreeMap<String, usize> = BTreeMap::new();
+    for (rel_norm, line_count) in counted {
+        file_lines.insert(rel_norm.clone(), line_count);
         let dir_key = match rel_norm.rsplit_once('/') {
             Some((parent, _)) => parent.to_owned(),
             None => ".".to_owned(),
@@ -82,6 +90,80 @@ pub(super) fn scan_entropy_counts(
     out.insert(TABLE_MAX_FILE_LINES.to_owned(), file_lines);
     out.insert(TABLE_MAX_FILES_PER_DIR.to_owned(), dir_files);
     Ok(out)
+}
+
+fn count_candidates_parallel(
+    candidates: &[(String, PathBuf)],
+    workers: usize,
+    total: usize,
+    done: &AtomicUsize,
+    progress: &dyn ProgressReporter,
+) -> Result<Vec<(String, usize)>, RatchetError> {
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let chunk_size = candidates.len().div_ceil(workers);
+    let parts: Vec<Result<Vec<(String, usize)>, RatchetError>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = candidates
+            .chunks(chunk_size)
+            .map(|slice| {
+                scope.spawn(move || -> Result<Vec<(String, usize)>, RatchetError> {
+                    let mut out = Vec::with_capacity(slice.len());
+                    for (rel_norm, abs_path) in slice {
+                        let bytes = std::fs::read(abs_path).map_err(|source| RatchetError::Io {
+                            path: abs_path.clone(),
+                            source,
+                        })?;
+                        if !bytes.contains(&0)
+                            && let Ok(content) = String::from_utf8(bytes)
+                            && !is_generated_file(rel_norm, &content)
+                        {
+                            out.push((rel_norm.clone(), content.lines().count()));
+                        }
+                        let current = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        if total >= PROGRESS_STEP
+                            && (current.is_multiple_of(PROGRESS_STEP) || current == total)
+                        {
+                            progress.emit(ProgressEvent::TaskUpdate {
+                                id: "ratchet".to_owned(),
+                                detail: format!("{current}/{total} files"),
+                            });
+                        }
+                    }
+                    Ok(out)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| match h.join() {
+                Ok(res) => res,
+                Err(_) => Err(RatchetError::Io {
+                    path: PathBuf::from("."),
+                    source: std::io::Error::other("ratchet scan worker thread panicked"),
+                }),
+            })
+            .collect()
+    });
+
+    let mut combined = Vec::with_capacity(candidates.len());
+    for part in parts {
+        combined.extend(part?);
+    }
+    Ok(combined)
+}
+
+fn is_prunable_dir(rel_norm: &str, exclude_set: &GlobSet) -> bool {
+    if ALWAYS_PRUNED_DIRS
+        .iter()
+        .any(|dir| rel_norm == *dir || rel_norm.ends_with(&format!("/{dir}")))
+    {
+        return true;
+    }
+    // WHY: Probe two nested synthetic segments so `dir/**` and `**/vendor/**` prune without over-pruning `dir/*.ts`.
+    exclude_set.is_match(format!(
+        "{rel_norm}/__remand_prune_a/__remand_prune_b.remand_probe"
+    ))
 }
 
 fn build_exclude_globset(ignore_globs: &[String]) -> Result<GlobSet, RatchetError> {

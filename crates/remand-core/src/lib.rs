@@ -5,5 +5,6 @@ pub mod config;
 pub mod diagnostic;
 pub mod diff;
 pub mod governance;
+pub mod progress;
 pub mod ratchet;
 pub mod render;

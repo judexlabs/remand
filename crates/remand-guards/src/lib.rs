@@ -17,6 +17,7 @@ mod waivers;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
@@ -24,9 +25,13 @@ use rayon::prelude::*;
 use remand_core::config::{CommentScope, Mode, RemandConfig};
 use remand_core::diagnostic::Diagnostic;
 use remand_core::diff::{DiffSnapshot, FileChangeKind};
+use remand_core::progress::{NoopProgress, ProgressEvent, ProgressReporter};
 
 pub use language::GuardLang;
 use language::{is_generated_file, normalize_rel_path};
+
+const ALWAYS_PRUNED_DIRS: &[&str] = &[".git", ".remand", "node_modules", ".venv", "__pycache__"];
+const PROGRESS_STEP: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardRunOptions {
@@ -71,10 +76,15 @@ pub enum GuardError {
     ParseFailed { file: String, lang: GuardLang },
 }
 
+enum FileSource {
+    InMemory(String),
+    OnDisk(PathBuf),
+}
+
 struct FileJob {
     path: String,
     lang: GuardLang,
-    content: String,
+    source: FileSource,
     in_diff: bool,
     added_lines: BTreeSet<usize>,
 }
@@ -91,6 +101,16 @@ pub fn run_guards(
     config: &RemandConfig,
     diff: &DiffSnapshot,
     opts: &GuardRunOptions,
+) -> Result<GuardOutput, GuardError> {
+    run_guards_with_progress(repo_root, config, diff, opts, &NoopProgress)
+}
+
+pub fn run_guards_with_progress(
+    repo_root: &Path,
+    config: &RemandConfig,
+    diff: &DiffSnapshot,
+    opts: &GuardRunOptions,
+    progress: &dyn ProgressReporter,
 ) -> Result<GuardOutput, GuardError> {
     let exclude_set = build_exclude_globset(&config.ignore.paths)?;
     let mut jobs_by_path: BTreeMap<String, FileJob> = BTreeMap::new();
@@ -114,7 +134,7 @@ pub fn run_guards(
             FileJob {
                 path: rel_norm,
                 lang,
-                content,
+                source: FileSource::InMemory(content),
                 in_diff: true,
                 added_lines: changed.added_lines.clone(),
             },
@@ -126,9 +146,29 @@ pub fn run_guards(
     }
 
     let jobs: Vec<FileJob> = jobs_by_path.into_values().collect();
-    let results: Result<Vec<FileResult>, GuardError> = jobs
+    let total = jobs.len();
+    let done = AtomicUsize::new(0);
+    if total > 0 {
+        progress.emit(ProgressEvent::TaskUpdate {
+            id: "guards".to_owned(),
+            detail: format!("0/{total} files"),
+        });
+    }
+
+    let results: Result<Vec<Option<FileResult>>, GuardError> = jobs
         .par_iter()
-        .map(|job| run_file_guards(job, config, opts))
+        .map(|job| {
+            let res = run_file_guards(job, config, opts);
+            let current = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if total >= PROGRESS_STEP && (current.is_multiple_of(PROGRESS_STEP) || current == total)
+            {
+                progress.emit(ProgressEvent::TaskUpdate {
+                    id: "guards".to_owned(),
+                    detail: format!("{current}/{total} files"),
+                });
+            }
+            res
+        })
         .collect();
     let results = results?;
 
@@ -136,7 +176,7 @@ pub fn run_guards(
     let mut rust_unwrap = BTreeMap::new();
     let mut ts_any = BTreeMap::new();
 
-    for res in results {
+    for res in results.into_iter().flatten() {
         output.diagnostics.extend(res.diagnostics);
         if res.rust_unwrap_count > 0 {
             rust_unwrap.insert(res.path.clone(), res.rust_unwrap_count);
@@ -152,6 +192,7 @@ pub fn run_guards(
             diff,
             &exclude_set,
             opts.mode,
+            progress,
         )?);
 
     // WHY: Always emit rust_unwrap and ts_any on full scans so removing the last occurrence yields 0 for RMD-RAT-002.
@@ -188,11 +229,30 @@ fn run_file_guards(
     job: &FileJob,
     config: &RemandConfig,
     opts: &GuardRunOptions,
-) -> Result<FileResult, GuardError> {
-    let tree = parser::parse_source(job.lang, &job.content, &job.path)?;
+) -> Result<Option<FileResult>, GuardError> {
+    let owned_content;
+    let content = match &job.source {
+        FileSource::InMemory(text) => text.as_str(),
+        FileSource::OnDisk(path) => {
+            let bytes = std::fs::read(path).map_err(|source| GuardError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            if bytes.contains(&0) {
+                return Ok(None);
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                return Ok(None);
+            };
+            owned_content = text;
+            owned_content.as_str()
+        }
+    };
+
+    let tree = parser::parse_source(job.lang, content, &job.path)?;
     let root = tree.root_node();
     let is_test = GuardLang::is_test_path(&job.path, job.lang);
-    let is_generated = is_generated_file(&job.path, &job.content);
+    let is_generated = is_generated_file(&job.path, content);
     let mut diagnostics = Vec::new();
     let mut rust_unwrap_count = 0usize;
     let mut ts_any_count = 0usize;
@@ -200,7 +260,7 @@ fn run_file_guards(
     if job.in_diff {
         diagnostics.extend(waivers::check_waivers(
             root,
-            &job.content,
+            content,
             &job.path,
             job.lang,
             &job.added_lines,
@@ -212,7 +272,7 @@ fn run_file_guards(
         let err_out = errors::check_errors_and_ratchets(
             root,
             &errors::ErrorCheckContext {
-                source: &job.content,
+                source: content,
                 file: &job.path,
                 lang: job.lang,
                 in_diff: job.in_diff,
@@ -229,7 +289,7 @@ fn run_file_guards(
         diagnostics.extend(tests_guard::check_file_tests(
             root,
             &tests_guard::TestCheckContext {
-                source: &job.content,
+                source: content,
                 file: &job.path,
                 lang: job.lang,
                 is_test_file: is_test,
@@ -249,7 +309,7 @@ fn run_file_guards(
         diagnostics.extend(comments::check_comments(
             root,
             &comments::CommentCheckContext {
-                source: &job.content,
+                source: content,
                 file: &job.path,
                 lang: job.lang,
                 scope: config.guards.contract_comments,
@@ -260,12 +320,12 @@ fn run_file_guards(
         ));
     }
 
-    Ok(FileResult {
+    Ok(Some(FileResult {
         path: job.path.clone(),
         diagnostics,
         rust_unwrap_count,
         ts_any_count,
-    })
+    }))
 }
 
 fn collect_workspace_jobs(
@@ -284,6 +344,7 @@ fn collect_workspace_jobs(
         .require_git(false);
 
     let root_owned = repo_root.to_path_buf();
+    let dir_exclude = exclude_set.clone();
     walker.filter_entry(move |entry| {
         if entry.depth() == 0 {
             return true;
@@ -292,10 +353,10 @@ fn collect_workspace_jobs(
             return true;
         };
         let rel_norm = path_to_posix(rel);
-        rel_norm != ".git"
-            && !rel_norm.starts_with(".git/")
-            && rel_norm != ".remand"
-            && !rel_norm.starts_with(".remand/")
+        if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+            return !is_prunable_dir(&rel_norm, &dir_exclude);
+        }
+        true
     });
 
     for result in walker.build() {
@@ -316,28 +377,31 @@ fn collect_workspace_jobs(
         let Some(lang) = GuardLang::from_path(Path::new(&rel_norm)) else {
             continue;
         };
-        let bytes = std::fs::read(entry.path()).map_err(|source| GuardError::Io {
-            path: entry.path().to_path_buf(),
-            source,
-        })?;
-        if bytes.contains(&0) {
-            continue;
-        }
-        let Ok(content) = String::from_utf8(bytes) else {
-            continue;
-        };
         jobs_by_path.insert(
             rel_norm.clone(),
             FileJob {
                 path: rel_norm,
                 lang,
-                content,
+                source: FileSource::OnDisk(entry.into_path()),
                 in_diff: false,
                 added_lines: BTreeSet::new(),
             },
         );
     }
     Ok(())
+}
+
+fn is_prunable_dir(rel_norm: &str, exclude_set: &GlobSet) -> bool {
+    if ALWAYS_PRUNED_DIRS
+        .iter()
+        .any(|dir| rel_norm == *dir || rel_norm.ends_with(&format!("/{dir}")))
+    {
+        return true;
+    }
+    // WHY: Probe two nested synthetic segments so `dir/**` and `**/vendor/**` prune without over-pruning `dir/*.ts`.
+    exclude_set.is_match(format!(
+        "{rel_norm}/__remand_prune_a/__remand_prune_b.remand_probe"
+    ))
 }
 
 fn build_exclude_globset(ignore_globs: &[String]) -> Result<GlobSet, GuardError> {

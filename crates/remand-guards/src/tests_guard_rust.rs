@@ -36,19 +36,20 @@ const RUST_SLEEP_PATHS: &[&str] = &[
 
 pub(super) fn count_rust_tests(root: Node<'_>, source: &str, is_test_file: bool) -> TestCounts {
     let mut counts = TestCounts::default();
-    walk_tree(root, |node| {
-        if !is_test_file && !is_in_rust_cfg_test(node, source) {
-            return;
+    walk_tree(root, |node| match node.kind() {
+        "function_item"
+            if is_rust_test_fn(node, source)
+                && (is_test_file || is_in_rust_cfg_test(node, source)) =>
+        {
+            counts.test_blocks += 1;
         }
-        match node.kind() {
-            "function_item" if is_rust_test_fn(node, source) => {
-                counts.test_blocks += 1;
-            }
-            "macro_invocation" if is_rust_assert_macro(node, source) => {
-                counts.assertions += 1;
-            }
-            _ => {}
+        "macro_invocation"
+            if is_rust_assert_macro(node, source)
+                && (is_test_file || is_in_rust_cfg_test(node, source)) =>
+        {
+            counts.assertions += 1;
         }
+        _ => {}
     });
     counts
 }
@@ -73,15 +74,15 @@ pub(super) fn check_rust_test_file(
             }
         }
         "function_item" => {
-            if (!ctx.is_test_file && !is_in_rust_cfg_test(node, ctx.source))
+            if !node_touches_added_line(node, ctx.added_lines)
                 || !is_rust_test_fn(node, ctx.source)
+                || (!ctx.is_test_file && !is_in_rust_cfg_test(node, ctx.source))
             {
                 return;
             }
-            if node_touches_added_line(node, ctx.added_lines)
-                && node
-                    .child_by_field_name("body")
-                    .is_some_and(is_empty_rust_block)
+            if node
+                .child_by_field_name("body")
+                .is_some_and(is_empty_rust_block)
             {
                 push_diag(
                     diagnostics,
@@ -93,9 +94,9 @@ pub(super) fn check_rust_test_file(
             }
         }
         "macro_invocation" => {
-            if (!ctx.is_test_file && !is_in_rust_cfg_test(node, ctx.source))
+            if !node_touches_added_line(node, ctx.added_lines)
                 || !is_rust_assert_macro(node, ctx.source)
-                || !node_touches_added_line(node, ctx.added_lines)
+                || (!ctx.is_test_file && !is_in_rust_cfg_test(node, ctx.source))
             {
                 return;
             }
@@ -119,13 +120,11 @@ pub(super) fn check_rust_test_file(
             }
         }
         "call_expression" => {
-            if !ctx.is_test_file && !is_in_rust_cfg_test(node, ctx.source) {
-                return;
-            }
             let Some(func) = node.child_by_field_name("function") else {
                 return;
             };
             if node_touches_added_line(func, ctx.added_lines)
+                && (ctx.is_test_file || is_in_rust_cfg_test(node, ctx.source))
                 && is_rust_sleep_call(func, ctx.source, &imported_sleeps)
             {
                 push_diag(

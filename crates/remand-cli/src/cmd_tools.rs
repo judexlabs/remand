@@ -1,29 +1,49 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use remand_adapters::tools::{
     SystemToolProvisioner, ToolProvisioner, ToolStatusEntry, resolve_cache_root,
 };
 use remand_adapters::{detect_stacks, required_tools_for_stacks};
 use remand_core::config::load_config;
+use remand_core::progress::{ProgressEvent, ProgressReporter};
 use serde_json::json;
 
 use crate::cli::{FormatArg, ToolsAction};
 use crate::runner::{CliError, EXIT_FAIL, EXIT_PASS};
 
-pub fn run_tools(
+pub fn run_tools_with_progress(
     repo_root: &Path,
     action: ToolsAction,
     format: FormatArg,
+    progress: Arc<dyn ProgressReporter>,
 ) -> Result<(i32, String), CliError> {
-    let provisioner = SystemToolProvisioner::new();
-    run_tools_with(repo_root, action, format, &provisioner)
+    let provisioner = SystemToolProvisioner::new().with_progress(Arc::clone(&progress));
+    run_tools_inner(repo_root, action, format, &provisioner, progress.as_ref())
 }
 
+#[cfg(test)]
 pub(crate) fn run_tools_with<P: ToolProvisioner>(
     repo_root: &Path,
     action: ToolsAction,
     format: FormatArg,
     provisioner: &P,
+) -> Result<(i32, String), CliError> {
+    run_tools_inner(
+        repo_root,
+        action,
+        format,
+        provisioner,
+        &remand_core::progress::NoopProgress,
+    )
+}
+
+fn run_tools_inner<P: ToolProvisioner>(
+    repo_root: &Path,
+    action: ToolsAction,
+    format: FormatArg,
+    provisioner: &P,
+    progress: &dyn ProgressReporter,
 ) -> Result<(i32, String), CliError> {
     let tools_format = match format {
         FormatArg::Compact => ToolsFormat::Compact,
@@ -36,7 +56,19 @@ pub(crate) fn run_tools_with<P: ToolProvisioner>(
     };
 
     let config = load_config(repo_root)?;
+    progress.emit(ProgressEvent::TaskStart {
+        id: "stacks".to_owned(),
+        label: "detect language stacks".to_owned(),
+    });
     let stacks = detect_stacks(repo_root, &config);
+    progress.emit(ProgressEvent::TaskFinish {
+        id: "stacks".to_owned(),
+        summary: if stacks.len() == 1 {
+            "1 stack".to_owned()
+        } else {
+            format!("{} stacks", stacks.len())
+        },
+    });
     let required = required_tools_for_stacks(&stacks, &config, repo_root);
     let cache_root = resolve_cache_root(&config.tools);
     let cache_display = cache_root.display().to_string();
