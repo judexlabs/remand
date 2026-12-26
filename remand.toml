@@ -29,8 +29,6 @@ lock_configs = [
   "remand.toml",
   "tsconfig*.json",
   "Cargo.toml",
-  "pyproject.toml",
-  "go.mod",
   ".github/workflows/*",
 ]
 allow_ratchet_shrink_in_agent_mode = true
@@ -80,14 +78,3 @@ rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
 [languages.rust]
 enabled = true
 fmt = true
-
-[languages.python]
-enabled = "auto"
-fmt = true
-select = ["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
-ignore = []
-
-[languages.go]
-enabled = "auto"
-fmt = true
-allow_go_vet_fallback = false
