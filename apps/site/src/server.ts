@@ -22,24 +22,30 @@ export function applySecurityHeaders(response: Response): Response {
   });
 }
 
-export default {
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
+export function createFetchHandler(
+  upstream: { fetch(request: Request): Promise<Response> | Response } = handler,
+) {
+  return {
+    async fetch(request: Request): Promise<Response> {
+      const url = new URL(request.url);
 
-    if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
-      const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
-      const location = `${url.origin}${normalizedPath}${url.search}`;
+      if (url.pathname.length > 1 && url.pathname.endsWith('/')) {
+        const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
+        const location = `${url.origin}${normalizedPath}${url.search}`;
 
-      return applySecurityHeaders(
-        new Response(null, {
-          status: 301,
-          headers: { location },
-        }),
-      );
-    }
+        return applySecurityHeaders(
+          new Response(null, {
+            status: 301,
+            headers: { location },
+          }),
+        );
+      }
 
-    const response = await handler.fetch(request);
+      const response = await upstream.fetch(request);
 
-    return applySecurityHeaders(response);
-  },
-} satisfies ExportedHandler;
+      return applySecurityHeaders(response);
+    },
+  } satisfies ExportedHandler;
+}
+
+export default createFetchHandler();
