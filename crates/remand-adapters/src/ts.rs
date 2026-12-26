@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use remand_core::config::{RemandConfig, Toggle};
@@ -10,12 +10,16 @@ use crate::detect::has_ancestor_node_modules;
 use crate::ephemeral::write_ts_ephemeral_configs;
 use crate::process::{
     ChangedScope, CommandRunner, CommandSpec, SystemCommandRunner, changed_scope_for_stack,
-    chunk_paths_for_argv, tool_crash_diagnostic,
+    chunk_paths_for_argv, missing_tool_diagnostic, tool_crash_diagnostic,
 };
 use crate::stream::run_spec_logged;
-use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner, ToolResolution};
+use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner};
+use crate::ts_native::{NativeCommand, run_native_fmt, run_native_lint};
 use crate::ts_parse::parse_fmt_check_output;
 pub use crate::ts_parse::parse_oxlint_json;
+use crate::ts_source::{
+    TsRunner, oxfmt_bin_path, oxlint_ignore_patterns_for_scope, resolve_ts_sources, tsgolint_path,
+};
 use crate::{
     AdapterCheckOutput, AdapterRunOptions, DetectedStack, LanguageAdapter, MAX_ARGV_BYTES,
     build_ignore_set, filter_non_ignored_targets, tool_error_diagnostics, walk_stack_files,
@@ -100,6 +104,38 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
                 filtered
             }
         };
+
+        match resolve_ts_sources(stack, config, opts.repo_root, &self.runner).lint {
+            TsRunner::Native {
+                program,
+                prefix_args,
+                label,
+            } => {
+                let cmd = NativeCommand {
+                    program: &program,
+                    prefix_args: &prefix_args,
+                    label: &label,
+                };
+                return run_native_lint(
+                    stack,
+                    config,
+                    opts,
+                    &targets,
+                    cmd,
+                    &self.runner,
+                    self.progress.as_ref(),
+                );
+            }
+            TsRunner::NativeMissing { tool } => {
+                return AdapterCheckOutput {
+                    diagnostics: missing_tool_diagnostic("ts", &tool, &stack.scope, config)
+                        .into_iter()
+                        .collect(),
+                    suppressed_ts_rules_by_scope: BTreeMap::new(),
+                };
+            }
+            TsRunner::Managed => {}
+        }
 
         let (type_aware, type_check) = resolve_ts_type_flags(stack, config, opts.repo_root);
         let oxc_tool = match self.tools.resolve(
@@ -287,6 +323,35 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
             return Vec::new();
         }
 
+        match resolve_ts_sources(stack, config, opts.repo_root, &self.runner).fmt {
+            TsRunner::Native {
+                program,
+                prefix_args,
+                label,
+            } => {
+                let cmd = NativeCommand {
+                    program: &program,
+                    prefix_args: &prefix_args,
+                    label: &label,
+                };
+                return run_native_fmt(
+                    stack,
+                    check_only,
+                    &targets,
+                    exts,
+                    cmd,
+                    &self.runner,
+                    self.progress.as_ref(),
+                );
+            }
+            TsRunner::NativeMissing { tool } => {
+                return missing_tool_diagnostic("ts", &tool, &stack.scope, config)
+                    .into_iter()
+                    .collect();
+            }
+            TsRunner::Managed => {}
+        }
+
         let oxc_tool =
             match self
                 .tools
@@ -388,85 +453,4 @@ pub(crate) fn resolve_ts_type_flags(
         Toggle::Auto => type_aware,
     };
     (type_aware, type_check)
-}
-
-fn oxfmt_bin_path(oxc_tool: &ToolResolution) -> PathBuf {
-    let bin_dir = oxc_tool.root_dir.join("node_modules").join(".bin");
-    if cfg!(windows) {
-        let exe = bin_dir.join("oxfmt.exe");
-        if exe.is_file() {
-            return exe;
-        }
-        return bin_dir.join("oxfmt.cmd");
-    }
-    bin_dir.join("oxfmt")
-}
-
-fn tsgolint_path(oxc_tool: &ToolResolution) -> PathBuf {
-    tsgolint_path_for(
-        &oxc_tool.root_dir,
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-    )
-}
-
-fn tsgolint_path_for(root_dir: &Path, os: &str, arch: &str) -> PathBuf {
-    let native_pkg = match (os, arch) {
-        ("macos", "aarch64") => Some(("darwin-arm64", "tsgolint")),
-        ("macos", "x86_64") => Some(("darwin-x64", "tsgolint")),
-        ("linux", "aarch64") => Some(("linux-arm64", "tsgolint")),
-        ("linux", "x86_64") => Some(("linux-x64", "tsgolint")),
-        ("windows", "aarch64") => Some(("win32-arm64", "tsgolint.exe")),
-        ("windows", "x86_64") => Some(("win32-x64", "tsgolint.exe")),
-        _ => None,
-    };
-    if let Some((pkg, bin)) = native_pkg {
-        let candidate = root_dir
-            .join("node_modules")
-            .join("@oxlint-tsgolint")
-            .join(pkg)
-            .join(bin);
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-
-    let bin_dir = root_dir.join("node_modules").join(".bin");
-    let candidates: &[&str] = if os == "windows" {
-        &["tsgolint.exe", "tsgolint.cmd"]
-    } else {
-        &["tsgolint"]
-    };
-    for name in candidates {
-        let candidate = bin_dir.join(name);
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    bin_dir
-}
-
-fn oxlint_ignore_patterns_for_scope(ignore_paths: &[String], scope: &str) -> Vec<String> {
-    let prefix = (scope != ".").then(|| format!("{scope}/"));
-    let mut out = Vec::new();
-    for raw in ignore_paths {
-        let replaced = raw.replace('\\', "/");
-        let norm = replaced.strip_prefix("./").unwrap_or(&replaced);
-        if norm.is_empty() {
-            continue;
-        }
-        match &prefix {
-            None => out.push(norm.to_owned()),
-            Some(pfx) => {
-                if let Some(rest) = norm.strip_prefix(pfx.as_str()) {
-                    if !rest.is_empty() {
-                        out.push(rest.to_owned());
-                    }
-                } else if norm.starts_with("**/") || !norm.contains('/') {
-                    out.push(norm.to_owned());
-                }
-            }
-        }
-    }
-    out
 }

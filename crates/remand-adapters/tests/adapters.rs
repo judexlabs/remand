@@ -1,6 +1,8 @@
 mod common;
 #[path = "adapters_suite/rust_errors.rs"]
 mod rust_errors;
+#[path = "adapters_suite/ts_native.rs"]
+mod ts_native;
 
 use std::path::Path;
 

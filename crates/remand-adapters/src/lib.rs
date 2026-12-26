@@ -11,7 +11,9 @@ mod stream;
 mod support;
 pub mod tools;
 mod ts;
+mod ts_native;
 mod ts_parse;
+mod ts_source;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -359,19 +361,31 @@ pub fn required_tools_for_stacks(
     for stack in stacks {
         match stack.language.as_str() {
             "ts" => {
-                let (type_aware, type_check) = ts::resolve_ts_type_flags(stack, config, repo_root);
-                let needs_tsgolint = type_aware || type_check;
-                if let Some(existing) = tools
-                    .iter_mut()
-                    .find(|tool| matches!(tool, ToolId::Oxc { .. }))
-                {
-                    if let ToolId::Oxc { type_aware } = existing {
-                        *type_aware |= needs_tsgolint;
+                let sources =
+                    ts_source::resolve_ts_sources(stack, config, repo_root, &SystemCommandRunner);
+                let lint_managed = matches!(sources.lint, ts_source::TsRunner::Managed);
+                let fmt_managed =
+                    config.languages.ts.fmt && matches!(sources.fmt, ts_source::TsRunner::Managed);
+                if lint_managed || fmt_managed {
+                    let needs_tsgolint = if lint_managed {
+                        let (type_aware, type_check) =
+                            ts::resolve_ts_type_flags(stack, config, repo_root);
+                        type_aware || type_check
+                    } else {
+                        false
+                    };
+                    if let Some(existing) = tools
+                        .iter_mut()
+                        .find(|tool| matches!(tool, ToolId::Oxc { .. }))
+                    {
+                        if let ToolId::Oxc { type_aware } = existing {
+                            *type_aware |= needs_tsgolint;
+                        }
+                    } else {
+                        tools.push(ToolId::Oxc {
+                            type_aware: needs_tsgolint,
+                        });
                     }
-                } else {
-                    tools.push(ToolId::Oxc {
-                        type_aware: needs_tsgolint,
-                    });
                 }
             }
             "rust" => push_unique(&mut tools, ToolId::Cargo),

@@ -231,7 +231,7 @@ fn preset_rules(preset: TsPreset) -> BTreeMap<String, Value> {
     rules
 }
 
-fn contract_comments_parity_holds(config: &RemandConfig) -> bool {
+pub(crate) fn contract_comments_parity_holds(config: &RemandConfig) -> bool {
     if config.guards.contract_comments != CommentScope::All {
         return false;
     }
@@ -247,7 +247,7 @@ fn normalized_prefixes(prefixes: &[String]) -> Vec<&str> {
     list
 }
 
-fn compute_suppressed_guard_rules(rules: &BTreeMap<String, Value>) -> HashSet<String> {
+pub(crate) fn compute_suppressed_guard_rules(rules: &BTreeMap<String, Value>) -> HashSet<String> {
     let mut required_by_guard: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for spec in RuleCatalog::builtin().all() {
         if spec.engine != Engine::RemandLint {
@@ -276,13 +276,13 @@ fn compute_suppressed_guard_rules(rules: &BTreeMap<String, Value>) -> HashSet<St
         .collect()
 }
 
-fn is_rule_enabled_error(value: &Value) -> bool {
+pub(crate) fn is_rule_enabled_error(value: &Value) -> bool {
     let severity = match value {
         Value::Array(items) => items.first(),
         other => Some(other),
     };
     match severity {
-        Some(Value::String(s)) => s == "error",
+        Some(Value::String(s)) => matches!(s.as_str(), "error" | "deny"),
         Some(Value::Number(n)) => n.as_u64() == Some(2),
         _ => false,
     }
