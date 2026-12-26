@@ -132,10 +132,11 @@ fn map_js_lint_diagnostic(input: JsLintDiagnosticInput<'_>) -> Diagnostic {
     let mut diag = if let Some(rule_name) = extract_remand_lint_rule(input.code)
         && let Some(spec) = RuleCatalog::builtin().by_lint_rule(rule_name)
     {
-        let summary = if input.message.trim().is_empty() {
+        let headline = strip_remand_lint_guidance(&input.message);
+        let summary = if headline.is_empty() {
             spec.summary.clone()
         } else {
-            input.message
+            headline.to_owned()
         };
         let fingerprint = compute_fingerprint(&spec.id, &input.file, input.line, &summary);
         Diagnostic {
@@ -173,6 +174,14 @@ fn map_js_lint_diagnostic(input: JsLintDiagnosticInput<'_>) -> Diagnostic {
     diag
 }
 
+fn strip_remand_lint_guidance(message: &str) -> &str {
+    let trimmed = message.trim();
+    match trimmed.find("\nWhy:") {
+        Some(idx) => trimmed[..idx].trim_end(),
+        None => trimmed,
+    }
+}
+
 fn extract_remand_lint_rule(code: &str) -> Option<&str> {
     for prefix in ["@judexlabs/remand-lint/", "remand-lint/"] {
         if let Some(rest) = code.strip_prefix(prefix) {
@@ -187,4 +196,43 @@ fn extract_remand_lint_rule(code: &str) -> Option<&str> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_oxlint_json_strips_duplicate_remand_lint_guidance_for_lf_and_crlf() {
+        let json = r#"{
+            "diagnostics": [
+                {
+                    "message": "Module exports 7 symbols (max 6).\nWhy: Wide surface.\nFix: Split it.\nDo NOT: Bundle.",
+                    "code": "remand-lint(max-exports-per-module)",
+                    "filename": "src/index.ts",
+                    "labels": [{ "span": { "line": 1, "column": 1 } }]
+                },
+                {
+                    "message": "Avoid fixed sleep.\r\nWhy: Flaky.\r\nFix: Await signal.\r\nDo NOT: Raise timeout.",
+                    "code": "remand-lint/no-fixed-sleep",
+                    "filename": "tests/a.test.ts",
+                    "labels": [{ "span": { "line": 2, "column": 3 } }]
+                }
+            ]
+        }"#;
+        let diags = match parse_oxlint_json(json, Path::new("/repo"), ".") {
+            Ok(list) => list,
+            Err(err) => panic!("expected valid oxlint json: {err}"),
+        };
+        assert_eq!(diags.len(), 2);
+        assert_eq!(diags[0].rule_id, "RMD-TS-014");
+        assert_eq!(diags[0].summary, "Module exports 7 symbols (max 6).");
+        assert!(!diags[0].summary.contains("Why:"));
+        assert!(!diags[0].why.is_empty());
+        assert!(!diags[0].fix.is_empty());
+        assert!(!diags[0].do_not.is_empty());
+        assert_eq!(diags[1].rule_id, "RMD-TS-002");
+        assert_eq!(diags[1].summary, "Avoid fixed sleep.");
+        assert!(!diags[1].summary.contains("Why:"));
+    }
 }

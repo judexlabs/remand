@@ -462,6 +462,7 @@ fn build_command_spec(
         program,
         args: expanded.into_iter().skip(1).collect(),
         cwd: stack.root.clone(),
+        env: Vec::new(),
     })
 }
 

@@ -15,6 +15,7 @@ pub struct CommandSpec {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub cwd: PathBuf,
+    pub env: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +50,7 @@ impl CommandRunner for SystemCommandRunner {
         let output = Command::new(&spec.program)
             .args(&spec.args)
             .current_dir(&spec.cwd)
+            .envs(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .output()
             .map_err(|source| {
                 let program = spec.program.display().to_string();
@@ -108,10 +110,21 @@ pub fn run_spec(
     args: Vec<String>,
     cwd: &Path,
 ) -> Result<CommandOutput, ProcessError> {
+    run_spec_with_env(runner, program, args, cwd, Vec::new())
+}
+
+pub fn run_spec_with_env(
+    runner: &dyn CommandRunner,
+    program: PathBuf,
+    args: Vec<String>,
+    cwd: &Path,
+    env: Vec<(String, String)>,
+) -> Result<CommandOutput, ProcessError> {
     runner.run(&CommandSpec {
         program,
         args,
         cwd: cwd.to_path_buf(),
+        env,
     })
 }
 

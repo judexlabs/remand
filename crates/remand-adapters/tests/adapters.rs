@@ -117,11 +117,22 @@ fn ts_adapter_uses_managed_oxlint_ephemeral_config_fix_and_type_flags() {
     assert_eq!(calls_no_nm[0].args[0], "--config");
     assert!(calls_no_nm[0].args[1].contains(".remand/cache"));
     assert!(calls_no_nm[0].args[1].ends_with("-oxlint.json"));
+    assert!(
+        calls_no_nm[0]
+            .args
+            .contains(&"--disable-nested-config".to_owned())
+    );
     assert!(calls_no_nm[0].args.contains(&"--format".to_owned()));
     assert!(calls_no_nm[0].args.contains(&"json".to_owned()));
     assert!(!calls_no_nm[0].args.contains(&"--fix".to_owned()));
     assert!(!calls_no_nm[0].args.contains(&"--type-aware".to_owned()));
     assert!(!calls_no_nm[0].args.contains(&"--type-check".to_owned()));
+    assert!(
+        !calls_no_nm[0]
+            .env
+            .iter()
+            .any(|(k, _)| k == "OXLINT_TSGOLINT_PATH")
+    );
     assert_eq!(
         no_nm.tools().recorded_requests(),
         vec![(ToolId::Oxc { type_aware: false }, false)]
@@ -161,6 +172,19 @@ fn ts_adapter_uses_managed_oxlint_ephemeral_config_fix_and_type_flags() {
     assert!(calls_nm[0].args.contains(&"--fix".to_owned()));
     assert!(calls_nm[0].args.contains(&"--type-aware".to_owned()));
     assert!(calls_nm[0].args.contains(&"--type-check".to_owned()));
+    let expected_tsgolint_dir = cache_root
+        .join("npm")
+        .join("oxc")
+        .join("slot")
+        .join("node_modules")
+        .join(".bin");
+    assert_eq!(
+        calls_nm[0].env,
+        vec![(
+            "OXLINT_TSGOLINT_PATH".to_owned(),
+            expected_tsgolint_dir.to_string_lossy().into_owned(),
+        )]
+    );
 
     // Independent type_aware = true, type_check = false override.
     let mut split_cfg = RemandConfig::default();
@@ -174,6 +198,106 @@ fn ts_adapter_uses_managed_oxlint_ephemeral_config_fix_and_type_flags() {
     let split_args = &split.runner().recorded_calls()[0].args;
     assert!(split_args.contains(&"--type-aware".to_owned()));
     assert!(!split_args.contains(&"--type-check".to_owned()));
+    assert!(
+        split.runner().recorded_calls()[0]
+            .env
+            .iter()
+            .any(|(k, _)| k == "OXLINT_TSGOLINT_PATH")
+    );
+}
+
+#[test]
+fn ts_adapter_prefers_native_tsgolint_and_scopes_ignore_patterns() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let repo_root = tmp.path();
+    let cache_root = repo_root.join(".fake-tools");
+    let oxc_root = cache_root.join("npm").join("oxc").join("slot");
+
+    let native_pkg = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => ("darwin-arm64", "tsgolint"),
+        ("macos", "x86_64") => ("darwin-x64", "tsgolint"),
+        ("linux", "aarch64") => ("linux-arm64", "tsgolint"),
+        ("linux", "x86_64") => ("linux-x64", "tsgolint"),
+        ("windows", "aarch64") => ("win32-arm64", "tsgolint.exe"),
+        ("windows", "x86_64") => ("win32-x64", "tsgolint.exe"),
+        other => panic!("unsupported test target: {other:?}"),
+    };
+    let native_rel = format!(
+        "node_modules/@oxlint-tsgolint/{}/{}",
+        native_pkg.0, native_pkg.1
+    );
+    write_file(&oxc_root, &native_rel, "binary");
+    write_file(repo_root, "apps/web/package.json", r#"{"name":"web"}"#);
+
+    let mut cfg = RemandConfig::default();
+    cfg.languages.ts.type_aware = Toggle::Enabled;
+    cfg.ignore.paths = vec![
+        "tests/adversarial/**".to_owned(),
+        "apps/web/fixtures/**".to_owned(),
+        "**/generated/**".to_owned(),
+        "*.snap.ts".to_owned(),
+        "apps/other/**".to_owned(),
+    ];
+
+    let root_stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: repo_root.to_path_buf(),
+        scope: ".".to_owned(),
+    };
+    let root_adapter = TsAdapter::with_runner_and_tools(
+        FakeRunner::new(&[], vec![ok_out(r#"{"diagnostics":[]}"#)]),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let _ = root_adapter.lint(&root_stack, &cfg, &opts(repo_root));
+    let root_call = &root_adapter.runner().recorded_calls()[0];
+    assert_eq!(
+        root_call.env,
+        vec![(
+            "OXLINT_TSGOLINT_PATH".to_owned(),
+            oxc_root.join(&native_rel).to_string_lossy().into_owned(),
+        )]
+    );
+    let root_ignores: Vec<&str> = root_call
+        .args
+        .windows(2)
+        .filter(|w| w[0] == "--ignore-pattern")
+        .map(|w| w[1].as_str())
+        .collect();
+    assert_eq!(
+        root_ignores,
+        vec![
+            "tests/adversarial/**",
+            "apps/web/fixtures/**",
+            "**/generated/**",
+            "*.snap.ts",
+            "apps/other/**",
+        ]
+    );
+
+    let nested_stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: repo_root.join("apps/web"),
+        scope: "apps/web".to_owned(),
+    };
+    let nested_adapter = TsAdapter::with_runner_and_tools(
+        FakeRunner::new(&[], vec![ok_out(r#"{"diagnostics":[]}"#)]),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let _ = nested_adapter.lint(&nested_stack, &cfg, &opts(repo_root));
+    let nested_calls = nested_adapter.runner().recorded_calls();
+    let nested_ignores: Vec<&str> = nested_calls[0]
+        .args
+        .windows(2)
+        .filter(|w| w[0] == "--ignore-pattern")
+        .map(|w| w[1].as_str())
+        .collect();
+    assert_eq!(
+        nested_ignores,
+        vec!["fixtures/**", "**/generated/**", "*.snap.ts"]
+    );
 }
 
 #[test]

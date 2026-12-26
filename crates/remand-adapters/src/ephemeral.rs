@@ -94,6 +94,7 @@ pub fn write_ts_ephemeral_configs(
     );
 
     if !config.languages.ts.overrides.is_empty() {
+        let root_posix = canonical_posix_root(repo_root);
         let mut overrides = Vec::with_capacity(config.languages.ts.overrides.len());
         for (idx, entry) in config.languages.ts.overrides.iter().enumerate() {
             let mut override_rules = Map::new();
@@ -106,8 +107,13 @@ pub fn write_ts_ephemeral_configs(
                     )?,
                 );
             }
+            let files: Vec<String> = entry
+                .files
+                .iter()
+                .map(|f| anchor_oxlint_override_glob(&root_posix, f))
+                .collect();
             overrides.push(json!({
-                "files": entry.files,
+                "files": files,
                 "rules": override_rules,
             }));
         }
@@ -296,6 +302,37 @@ fn is_rule_enabled_error(value: &Value) -> bool {
         Some(Value::Number(n)) => n.as_u64() == Some(2),
         _ => false,
     }
+}
+
+fn canonical_posix_root(repo_root: &Path) -> String {
+    let resolved = std::fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let raw = resolved.to_string_lossy();
+    let stripped = if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!("//{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        raw.into_owned()
+    };
+    stripped.replace('\\', "/").trim_end_matches('/').to_owned()
+}
+
+fn anchor_oxlint_override_glob(root_posix: &str, pattern: &str) -> String {
+    let normalized = pattern.replace('\\', "/");
+    let trimmed = normalized.strip_prefix("./").unwrap_or(&normalized);
+    let bytes = trimmed.as_bytes();
+    let has_drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if trimmed.is_empty()
+        || root_posix.is_empty()
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('!')
+        || trimmed.starts_with("**/")
+        || !trimmed.contains('/')
+        || has_drive_prefix
+    {
+        return trimmed.to_owned();
+    }
+    format!("{root_posix}/{trimmed}")
 }
 
 fn serialize_json_value<T: Serialize>(value: &T, context: &str) -> Result<Value, AdapterError> {

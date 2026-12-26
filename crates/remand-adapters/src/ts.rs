@@ -8,7 +8,7 @@ use crate::detect::has_ancestor_node_modules;
 use crate::ephemeral::write_ts_ephemeral_configs;
 use crate::process::{
     ChangedScope, CommandRunner, SystemCommandRunner, changed_scope_for_stack,
-    chunk_paths_for_argv, run_spec, tool_crash_diagnostic,
+    chunk_paths_for_argv, run_spec, run_spec_with_env, tool_crash_diagnostic,
 };
 use crate::tools::{SystemToolProvisioner, ToolId, ToolProvisioner, ToolResolution};
 use crate::ts_parse::parse_fmt_check_output;
@@ -131,13 +131,26 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
         let mut diagnostics = Vec::new();
         let mut all_clean = true;
         let config_arg = generated.oxlint_config_path.to_string_lossy().into_owned();
+        let ignore_patterns = oxlint_ignore_patterns_for_scope(&config.ignore.paths, &stack.scope);
+        let mut env = Vec::new();
+        if type_aware || type_check {
+            env.push((
+                "OXLINT_TSGOLINT_PATH".to_owned(),
+                tsgolint_path(&oxc_tool).to_string_lossy().into_owned(),
+            ));
+        }
         for chunk in chunks {
             let mut args = vec![
                 "--config".to_owned(),
                 config_arg.clone(),
+                "--disable-nested-config".to_owned(),
                 "--format".to_owned(),
                 "json".to_owned(),
             ];
+            for pattern in &ignore_patterns {
+                args.push("--ignore-pattern".to_owned());
+                args.push(pattern.clone());
+            }
             if opts.fix {
                 args.push("--fix".to_owned());
             }
@@ -149,7 +162,13 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
             }
             args.extend(chunk);
 
-            match run_spec(&self.runner, oxc_tool.bin_path.clone(), args, &stack.root) {
+            match run_spec_with_env(
+                &self.runner,
+                oxc_tool.bin_path.clone(),
+                args,
+                &stack.root,
+                env.clone(),
+            ) {
                 Ok(out) => match parse_oxlint_json(&out.stdout, &stack.root, &stack.scope) {
                     Ok(list) if !list.is_empty() || out.status == 0 => {
                         diagnostics.extend(list);
@@ -336,4 +355,73 @@ fn oxfmt_bin_path(oxc_tool: &ToolResolution) -> PathBuf {
         return bin_dir.join("oxfmt.cmd");
     }
     bin_dir.join("oxfmt")
+}
+
+fn tsgolint_path(oxc_tool: &ToolResolution) -> PathBuf {
+    tsgolint_path_for(
+        &oxc_tool.root_dir,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    )
+}
+
+fn tsgolint_path_for(root_dir: &Path, os: &str, arch: &str) -> PathBuf {
+    let native_pkg = match (os, arch) {
+        ("macos", "aarch64") => Some(("darwin-arm64", "tsgolint")),
+        ("macos", "x86_64") => Some(("darwin-x64", "tsgolint")),
+        ("linux", "aarch64") => Some(("linux-arm64", "tsgolint")),
+        ("linux", "x86_64") => Some(("linux-x64", "tsgolint")),
+        ("windows", "aarch64") => Some(("win32-arm64", "tsgolint.exe")),
+        ("windows", "x86_64") => Some(("win32-x64", "tsgolint.exe")),
+        _ => None,
+    };
+    if let Some((pkg, bin)) = native_pkg {
+        let candidate = root_dir
+            .join("node_modules")
+            .join("@oxlint-tsgolint")
+            .join(pkg)
+            .join(bin);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+
+    let bin_dir = root_dir.join("node_modules").join(".bin");
+    let candidates: &[&str] = if os == "windows" {
+        &["tsgolint.exe", "tsgolint.cmd"]
+    } else {
+        &["tsgolint"]
+    };
+    for name in candidates {
+        let candidate = bin_dir.join(name);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    bin_dir
+}
+
+fn oxlint_ignore_patterns_for_scope(ignore_paths: &[String], scope: &str) -> Vec<String> {
+    let prefix = (scope != ".").then(|| format!("{scope}/"));
+    let mut out = Vec::new();
+    for raw in ignore_paths {
+        let replaced = raw.replace('\\', "/");
+        let norm = replaced.strip_prefix("./").unwrap_or(&replaced);
+        if norm.is_empty() {
+            continue;
+        }
+        match &prefix {
+            None => out.push(norm.to_owned()),
+            Some(pfx) => {
+                if let Some(rest) = norm.strip_prefix(pfx.as_str()) {
+                    if !rest.is_empty() {
+                        out.push(rest.to_owned());
+                    }
+                } else if norm.starts_with("**/") || !norm.contains('/') {
+                    out.push(norm.to_owned());
+                }
+            }
+        }
+    }
+    out
 }

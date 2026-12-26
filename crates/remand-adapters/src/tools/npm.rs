@@ -29,6 +29,7 @@ pub fn verify_node_version(
             program: node.to_path_buf(),
             args: vec!["--version".to_owned()],
             cwd: cwd.to_path_buf(),
+            env: Vec::new(),
         })
         .map_err(|err| ToolError::MissingRuntime {
             tool: tool.to_owned(),
@@ -159,6 +160,7 @@ pub fn install_npm_bundle(
             program: program.clone(),
             args,
             cwd: staging_dir.to_path_buf(),
+            env: Vec::new(),
         })
         .map_err(|err| ToolError::InstallFailed {
             tool: spec.id.clone(),

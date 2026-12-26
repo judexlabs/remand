@@ -120,7 +120,7 @@ preset = "all"
 "remand-lint/no-unsafe-type-escape" = "off"
 
 [[languages.ts.overrides]]
-files = ["src/index.ts"]
+files = ["src/index.ts", "*.test.ts", "**/*.spec.ts"]
 rules = { "remand-lint/max-exports-per-module" = ["error", { max = 8 }] }
 "#,
         Path::new("remand.toml"),
@@ -151,11 +151,12 @@ rules = { "remand-lint/max-exports-per-module" = ["error", { max = 8 }] }
         !out.suppressed_guard_rules.contains("RMD-INT-002"),
         "RMD-INT-002 must stay active when no-unsafe-type-escape is off"
     );
+    let expected_anchored = format!("{}/src/index.ts", canonical_posix_root(tmp.path()));
     assert_eq!(
         oxlint_json["overrides"],
         json!([
             {
-                "files": ["src/index.ts"],
+                "files": [expected_anchored, "*.test.ts", "**/*.spec.ts"],
                 "rules": {
                     "remand-lint/max-exports-per-module": ["error", { "max": 8 }]
                 }
