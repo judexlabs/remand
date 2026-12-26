@@ -1,0 +1,99 @@
+---
+title: 语言栈与适配器
+description: 自动探测清单、隔离 ~/.remand/tools/ 托管缓存、临时配置文件、自动 @judexlabs/remand-lint 覆盖，以及声明式自定义 [languages.<id>] 扩展。
+---
+
+Remand 会自动扫描仓库清单以探测语言栈、合并同一语言栈内的嵌套根目录，并从隔离的用户级缓存（`~/.remand/tools/`）直接运行固定版本的校验与格式化引擎。目标仓库无需维护 Linter dotfiles 或 `devDependencies`。
+
+## 探测清单与支持矩阵
+
+| 语言栈 | 清单 / 扩展名 | 工具来源 | 格式化器 | 深度守卫 / 插件 |
+| --- | --- | --- | --- | --- |
+| TypeScript / JavaScript（`ts`） | `package.json`、`tsconfig.json`、`.ts`/`.tsx`/`.js`/`.jsx` | 隔离 npm（`oxlint`、`oxfmt`、`@judexlabs/remand-lint`、`oxlint-tsgolint`） | `oxfmt` | `@judexlabs/remand-lint` |
+| Rust（`rust`） | `Cargo.toml` | 系统（`cargo clippy`） | `cargo fmt` | Tree-sitter 守卫 |
+| Python（`python`） | `pyproject.toml`、`ruff.toml`、`.ruff.toml`、`requirements.txt`、`setup.py` | SHA-256 二进制（`ruff`） | `ruff format` | Tree-sitter 守卫 |
+| Go（`go`） | `go.mod` | SHA-256 二进制（`golangci-lint`）+ 系统 `gofmt` | `gofmt` | Tree-sitter 守卫 |
+| 自定义（`[languages.<id>]`） | `remand.toml` 中的 `extensions` / `manifests` | `system`、`binary`（SHA-256）或 `npm`（精确 semver） | 可选命令 | 可选熵统计 |
+
+### 始终跳过的目录
+
+目录扫描遵循 `.gitignore` 与 `remand.toml` 中的 `ignore.paths`，并始终跳过：
+
+- `.git`
+- `.remand`
+- `node_modules`
+- `target`
+- `.venv`
+- `venv`
+- `__pycache__`
+- `dist`
+- `build`
+
+## 托管工具缓存与 fail-closed 行为
+
+Remand 将托管工具安装并缓存至 `~/.remand/tools/`（可通过 `REMAND_TOOLS_DIR` 或 `tools.cache_dir` 覆盖）：
+
+- **隔离 npm 工具包（`oxc`）：** 使用内嵌 npm 锁文件并通过 SRI 校验安装固定版本的 `oxlint`、`oxfmt`、`@judexlabs/remand-lint` 与 `oxlint-tsgolint`（`--ignore-scripts`）。仅当启用 `npm` 系语言时才需要 Node.js `>= 22.18.0`。
+- **SHA-256 校验二进制（`ruff`、`golangci-lint`）：** 通过 TLS（`ring`）下载 5 平台官方归档包，原子落盘前校验精确 SHA-256 摘要，并拒绝路径穿越与越界符号链接。
+- **系统工具链（`cargo`、`gofmt`）：** 直接从 `PATH` 解析。
+- **缓存 CLI：** 使用 `remand tools status` 查看状态、`remand tools sync` 在线预热、`remand tools clean` 清理未引用槽位；传入 `--offline`（或设置 `REMAND_OFFLINE=1`）禁止联网下载。
+
+运行时生成的临时配置文件（供 `oxlint`、`oxfmt`、`ruff` 使用）仅写入 `.remand/cache/`，保持仓库根目录整洁。
+
+每种语言均可在 `remand.toml` 中配置 `enabled = "auto" | true | false`：
+
+- `"auto"`（默认）—— 探测到匹配清单或扩展名时自动启用。
+- `true` — 即使缺少清单也在仓库根目录强制运行。
+- `false` — 显式禁用该语言适配器。
+
+<Aside type="note" title="缺失工具链 fail-closed（RMD-ENV-001）">
+  当 `gate.fail_on_missing_tool = true`（默认）且活跃语言栈缺失托管工具或系统工具链（或在 `--offline` 模式下缓存缺失）时，Remand 会以退出码 `2`（`ESCALATE_TO_HUMAN`）报出 `RMD-ENV-001`，绝不静默跳过检查。
+</Aside>
+
+### Go `go vet` 回退选项
+
+默认情况下 Go 校验强制要求 `golangci-lint`（`allow_go_vet_fallback = false`）。仅在明确希望以 `go vet` 替代 `golangci-lint` 时，在 `[languages.go]` 下将其设为 `true`。
+
+## 自动 `@judexlabs/remand-lint` 覆盖
+
+对于 TypeScript/JavaScript 栈，Remand 直接根据 `remand.toml` 中的 `[languages.ts]` 驱动 `@judexlabs/remand-lint`，并自动抑制重叠的 Tree-sitter 守卫以避免重复诊断：
+
+| `[languages.ts]` 配置 | 被覆盖的内置规则 |
+| --- | --- |
+| `preset = "recommended"` | `RMD-TST-004`、`RMD-TST-005`、`RMD-INT-001`、`RMD-INT-003` |
+| `preset = "strict"` 或 `"all"` | `RMD-TST-004`、`RMD-TST-005`、`RMD-INT-001`、`RMD-INT-003`、`RMD-INT-002`（仅当 `guards.contract_comments = "all"` 且前缀为默认值时同时覆盖 `RMD-CMT-001`） |
+| 显式 `"remand-lint/no-fixed-sleep": "error"` | `RMD-TST-004` |
+| 显式 `"remand-lint/no-flake-masking": "error"` | `RMD-TST-005` |
+| 显式 `"remand-lint/no-silent-catch": "error"` | `RMD-INT-001` |
+| 显式 `"remand-lint/no-conditional-expect": "error"` | `RMD-INT-003` |
+| 同时将 `no-double-type-assertion` 与 `no-unsafe-type-escape` 设为 `"error"` | `RMD-INT-002` |
+
+无重叠的守卫（`RMD-WVR-001`、`RMD-TST-001`、`RMD-TST-002`、`RMD-TST-003`、`RMD-ENT-001`、`RMD-ENT-002`）始终保持启用。
+
+## 声明式自定义语言（`[languages.<id>]`）
+
+可在 `remand.toml` 中通过离散 `argv` 参数数组（无 Shell 字符串拼接）与占位符 `{bin}`、`{files}`、`{root}`、`{config}` 接入任意语言或检查器：
+
+```toml
+[languages.sql]
+extensions = [".sql"]
+entropy = false
+
+[languages.sql.tool]
+provider = "system" # "system" | "binary" | "npm"
+bin = "sqlfluff"
+
+[languages.sql.lint]
+command = ["{bin}", "lint", "--format", "json", "{files}"]
+fix_command = ["{bin}", "fix", "{files}"]
+format = "json" # "sarif" | "json" | "regex" | "exit_code"
+
+[languages.sql.fmt]
+command = ["{bin}", "format", "{files}"]
+check_command = ["{bin}", "format", "--check", "{files}"]
+check_format = "exit_code" # "list_files" | "exit_code"
+```
+
+- `provider = "binary"` 必须提供 `version`、`url` 与 64 位十六进制 `sha256`（`archive` 支持 `"tar.gz"`、`"zip"`、`"raw"`）。
+- `provider = "npm"` 必须在 `version` 或 `packages` 中填写精确 semver 版本号（禁止版本范围）。
+- `format = "regex"` 必须在 `regex` 中定义命名捕获组 `file` 与 `message`。

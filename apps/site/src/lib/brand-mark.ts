@@ -1,0 +1,5 @@
+export const JUDEX_MARK_VIEWBOX = '0 0 100 100';
+
+export const JUDEX_MARK_PRIMARY_PATH = 'M 50 10 A 40 40 0 1 1 10 50 H 30 A 20 20 0 0 0 50 70 Z';
+
+export const JUDEX_MARK_ACCENT_PATH = 'M 10.62 43 A 40 40 0 0 1 43 10.62 V 43 Z';

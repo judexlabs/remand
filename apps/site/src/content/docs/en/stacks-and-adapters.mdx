@@ -1,0 +1,99 @@
+---
+title: Language Stacks & Adapters
+description: Auto-detection manifests, isolated ~/.remand/tools/ cache, ephemeral configs, automatic @judexlabs/remand-lint supersession, and declarative custom [languages.<id>] packs.
+---
+
+Remand automatically detects language stacks across your repository, collapses nested roots inside the same language stack, and runs pinned lint and format engines from an isolated user-level cache (`~/.remand/tools/`). Target repositories never need linter dotfiles or `devDependencies`.
+
+## Detection Manifests & Support Matrix
+
+| Stack | Manifests / Extensions | Tool Source | Formatter | Deep Guards / Plugin |
+| --- | --- | --- | --- | --- |
+| TypeScript / JavaScript (`ts`) | `package.json`, `tsconfig.json`, `.ts`/`.tsx`/`.js`/`.jsx` | Isolated npm (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `oxlint-tsgolint`) | `oxfmt` | `@judexlabs/remand-lint` |
+| Rust (`rust`) | `Cargo.toml` | System (`cargo clippy`) | `cargo fmt` | Tree-sitter guards |
+| Python (`python`) | `pyproject.toml`, `ruff.toml`, `.ruff.toml`, `requirements.txt`, `setup.py` | SHA-256 binary (`ruff`) | `ruff format` | Tree-sitter guards |
+| Go (`go`) | `go.mod` | SHA-256 binary (`golangci-lint`) + system `gofmt` | `gofmt` | Tree-sitter guards |
+| Custom (`[languages.<id>]`) | `extensions` / `manifests` in `remand.toml` | `system`, `binary` (SHA-256), or `npm` (exact semver) | Optional command | Optional entropy |
+
+### Skipped Directories
+
+Directory discovery honors `.gitignore` and `ignore.paths` in `remand.toml`, and always skips:
+
+- `.git`
+- `.remand`
+- `node_modules`
+- `target`
+- `.venv`
+- `venv`
+- `__pycache__`
+- `dist`
+- `build`
+
+## Managed Tool Cache & Fail-Closed Behavior
+
+Remand provisions and caches managed tools in `~/.remand/tools/` (overridden by `REMAND_TOOLS_DIR` or `tools.cache_dir`):
+
+- **Isolated npm bundle (`oxc`):** Installs pinned `oxlint`, `oxfmt`, `@judexlabs/remand-lint`, and `oxlint-tsgolint` via an embedded npm lockfile with SRI integrity checks (`--ignore-scripts`). Requires Node.js `>= 22.18.0` only when an `npm`-backed language is active.
+- **Verified binaries (`ruff`, `golangci-lint`):** Downloads 5-platform release archives over TLS (`ring`), checks exact SHA-256 digests before atomic commit, and rejects archive path traversal or escaping symlinks.
+- **System toolchains (`cargo`, `gofmt`):** Resolves directly from `PATH`.
+- **Cache CLI:** Inspect with `remand tools status`, prewarm online with `remand tools sync`, and prune unreferenced slots with `remand tools clean`. Pass `--offline` (or set `REMAND_OFFLINE=1`) to forbid network access.
+
+Generated ephemeral configs (for `oxlint`, `oxfmt`, and `ruff`) are written strictly under `.remand/cache/` so your repository root stays clean.
+
+Each language supports `enabled = "auto" | true | false` in `remand.toml`:
+
+- `"auto"` (default) — runs whenever matching manifests or extensions are detected.
+- `true` — forces the language adapter to run at the repository root even if manifests are absent.
+- `false` — disables the language adapter explicitly.
+
+<Aside type="note" title="Fail-closed missing toolchains (RMD-ENV-001)">
+  When `gate.fail_on_missing_tool = true` (default) and an active stack lacks its managed tool or system toolchain (or is uncached in `--offline` mode), Remand exits `2` (`ESCALATE_TO_HUMAN`) with `RMD-ENV-001`. It never silently skips a check.
+</Aside>
+
+### Go `go vet` Fallback
+
+By default, Go linting requires `golangci-lint` (`allow_go_vet_fallback = false`). Set `allow_go_vet_fallback = true` under `[languages.go]` only if your environment intentionally uses `go vet` instead of `golangci-lint`.
+
+## Automatic `@judexlabs/remand-lint` Supersession
+
+For TypeScript/JavaScript stacks, Remand drives `@judexlabs/remand-lint` directly from `[languages.ts]` in `remand.toml` and automatically suppresses overlapping Tree-sitter guard rules per stack to eliminate duplicate diagnostics:
+
+| `[languages.ts]` Configuration | Superseded Built-in Rules |
+| --- | --- |
+| `preset = "recommended"` | `RMD-TST-004`, `RMD-TST-005`, `RMD-INT-001`, `RMD-INT-003` |
+| `preset = "strict"` or `"all"` | `RMD-TST-004`, `RMD-TST-005`, `RMD-INT-001`, `RMD-INT-003`, `RMD-INT-002` (plus `RMD-CMT-001` only when `guards.contract_comments = "all"` and prefixes match defaults) |
+| Explicit `"remand-lint/no-fixed-sleep": "error"` | `RMD-TST-004` |
+| Explicit `"remand-lint/no-flake-masking": "error"` | `RMD-TST-005` |
+| Explicit `"remand-lint/no-silent-catch": "error"` | `RMD-INT-001` |
+| Explicit `"remand-lint/no-conditional-expect": "error"` | `RMD-INT-003` |
+| Both `no-double-type-assertion` and `no-unsafe-type-escape` set to `"error"` | `RMD-INT-002` |
+
+Non-overlapping guards (`RMD-WVR-001`, `RMD-TST-001`, `RMD-TST-002`, `RMD-TST-003`, `RMD-ENT-001`, `RMD-ENT-002`) always remain active.
+
+## Declarative Custom Languages (`[languages.<id>]`)
+
+Extend Remand to any language or linter in `remand.toml` using discrete `argv` arrays (no shell string interpolation) and placeholders `{bin}`, `{files}`, `{root}`, and `{config}`:
+
+```toml
+[languages.sql]
+extensions = [".sql"]
+entropy = false
+
+[languages.sql.tool]
+provider = "system" # "system" | "binary" | "npm"
+bin = "sqlfluff"
+
+[languages.sql.lint]
+command = ["{bin}", "lint", "--format", "json", "{files}"]
+fix_command = ["{bin}", "fix", "{files}"]
+format = "json" # "sarif" | "json" | "regex" | "exit_code"
+
+[languages.sql.fmt]
+command = ["{bin}", "format", "{files}"]
+check_command = ["{bin}", "format", "--check", "{files}"]
+check_format = "exit_code" # "list_files" | "exit_code"
+```
+
+- `provider = "binary"` requires `version`, `url`, and a 64-character hex `sha256` digest (`archive`: `"tar.gz"`, `"zip"`, or `"raw"`).
+- `provider = "npm"` requires exact semver pins in `version` or `packages` (no ranges).
+- `format = "regex"` requires named capture groups `file` and `message` in `regex`.
