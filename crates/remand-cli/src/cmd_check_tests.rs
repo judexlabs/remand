@@ -50,6 +50,11 @@ fn init_repo() -> tempfile::TempDir {
     dir
 }
 
+fn commit_all(dir: &Path, msg: &str) {
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-m", msg]);
+}
+
 fn write(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
         must_ok(
@@ -87,7 +92,7 @@ fn record_calls(root: &Path, opts: &CheckOptions) -> (Verdict, Vec<(bool, bool, 
             if run_opts.fix {
                 AdapterCheckOutput {
                     diagnostics: vec![catalog_diag("RMD-INT-001", "src/main.rs", "pre-fix")],
-                    suppressed_ts_rules_by_scope: BTreeMap::new(),
+                    suppressed_guard_rules_by_stack: BTreeMap::new(),
                 }
             } else {
                 AdapterCheckOutput::default()
@@ -111,8 +116,7 @@ fn check_suppresses_overlapping_ts_guards_when_remand_lint_active() {
         "export const ok = 1;\n",
     );
     write(&repo.path().join("src/lib.rs"), "pub fn ok() {}\n");
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     write(
         &repo.path().join("src/app.test.ts"),
@@ -131,8 +135,8 @@ fn check_suppresses_overlapping_ts_guards_when_remand_lint_active() {
     let verdict_active = must_ok(
         execute_check_with(repo.path(), &opts, |_, _, _| AdapterCheckOutput {
             diagnostics: vec![ts_lint_diag.clone()],
-            suppressed_ts_rules_by_scope: BTreeMap::from([(
-                ".".to_owned(),
+            suppressed_guard_rules_by_stack: BTreeMap::from([(
+                ("ts".to_owned(), ".".to_owned()),
                 HashSet::from(["RMD-TST-004".to_owned()]),
             )]),
         }),
@@ -169,8 +173,7 @@ fn check_loads_lock_configs_from_base_ref_in_agent_mode() {
         &repo.path().join("Cargo.toml"),
         "[package]\nname = \"demo\"\n",
     );
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     write(
         &repo.path().join("remand.toml"),
@@ -211,8 +214,7 @@ fn check_fast_skips_adapters_and_ratchets() {
         &repo.path().join("src/old.rs"),
         &"pub fn x() {}\n".repeat(10),
     );
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     write(
         &repo.path().join("src/new.test.ts"),
@@ -259,8 +261,7 @@ fn check_rejects_fix_combined_with_staged_or_fast() {
 fn check_and_lint_respect_include_fmt_and_fix_runs_verify_pass() {
     let repo = init_repo();
     write(&repo.path().join("src/main.rs"), "pub fn ok() {}\n");
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     let (_, check_calls) = record_calls(
         repo.path(),
@@ -305,8 +306,7 @@ fn check_fix_in_agent_mode_preserves_cfg_lock_and_leaves_remand_toml_unmodified(
     let base_toml =
         "version = 2\n\n[gate]\ndefault_mode = \"agent\"\nfail_on_missing_tool = true\n";
     write(&repo.path().join("remand.toml"), base_toml);
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     let tampered =
         "version = 2\n\n[gate]\ndefault_mode = \"agent\"\nfail_on_missing_tool = false\n";
@@ -358,8 +358,7 @@ fn check_defaults_to_agent_mode_when_mode_omitted_and_ci_unset() {
     );
     let repo = init_repo();
     write(&repo.path().join("src/main.rs"), "pub fn ok() {}\n");
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     let verdict = run_with_noop(
         repo.path(),
@@ -396,8 +395,7 @@ fn check_scopes_remand_lint_suppression_per_stack_in_monorepo() {
         &repo.path().join("apps/b/src/b.test.ts"),
         "export const ok = 1;\n",
     );
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial monorepo"]);
+    commit_all(repo.path(), "initial monorepo");
 
     let sleep_test = "test('waits', async () => {\n  await new Promise((r) => setTimeout(r, 10));\n  expect(1).toBe(1);\n});\n";
     write(&repo.path().join("apps/a/src/a.test.ts"), sleep_test);
@@ -412,8 +410,8 @@ fn check_scopes_remand_lint_suppression_per_stack_in_monorepo() {
             },
             |_, _, _| AdapterCheckOutput {
                 diagnostics: Vec::new(),
-                suppressed_ts_rules_by_scope: BTreeMap::from([(
-                    "apps/a".to_owned(),
+                suppressed_guard_rules_by_stack: BTreeMap::from([(
+                    ("ts".to_owned(), "apps/a".to_owned()),
                     HashSet::from(["RMD-TST-004".to_owned()]),
                 )]),
             },
@@ -435,8 +433,7 @@ fn check_staged_reads_remand_toml_from_git_index_not_working_tree() {
         &repo.path().join("Cargo.toml"),
         "[package]\nname = \"demo\"\n",
     );
-    git(repo.path(), &["add", "."]);
-    git(repo.path(), &["commit", "-m", "initial"]);
+    commit_all(repo.path(), "initial");
 
     write(
         &repo.path().join("Cargo.toml"),
@@ -459,4 +456,43 @@ fn check_staged_reads_remand_toml_from_git_index_not_working_tree() {
     );
     assert!(has_diag(&verdict, "RMD-CFG-001", "Cargo.toml"));
     assert_eq!(verdict.exit_code(), 2);
+}
+
+#[test]
+fn check_suppresses_rust_int_002_without_affecting_ts_or_waivers() {
+    let repo = init_repo();
+    write(&repo.path().join("Cargo.toml"), "[package]\nname=\"d\"\n");
+    write(&repo.path().join("src/lib.rs"), "pub fn ok() {}\n");
+    write(&repo.path().join("src/app.ts"), "export const x = 1;\n");
+    commit_all(repo.path(), "initial");
+
+    write(
+        &repo.path().join("src/lib.rs"),
+        "#[allow(dead_code)]\npub fn bad(v: Option<i32>) -> i32 { v.unwrap() }\n",
+    );
+    write(
+        &repo.path().join("src/app.ts"),
+        "export const y: any = 1;\n",
+    );
+
+    let verdict = must_ok(
+        execute_check_with(
+            repo.path(),
+            &CheckOptions {
+                mode: Some(Mode::Agent),
+                ..CheckOptions::default()
+            },
+            |_, _, _| AdapterCheckOutput {
+                diagnostics: Vec::new(),
+                suppressed_guard_rules_by_stack: BTreeMap::from([(
+                    ("rust".to_owned(), ".".to_owned()),
+                    HashSet::from(["RMD-INT-002".to_owned(), "RMD-WVR-001".to_owned()]),
+                )]),
+            },
+        ),
+        "execute_check_with failed",
+    );
+    assert!(!has_diag(&verdict, "RMD-INT-002", "src/lib.rs"));
+    assert!(has_diag(&verdict, "RMD-WVR-001", "src/lib.rs"));
+    assert!(has_diag(&verdict, "RMD-INT-002", "src/app.ts"));
 }

@@ -41,7 +41,7 @@ fn ts_adapter_does_not_suppress_on_skip_missing_tool_or_crash() {
     let mut skip_opts = opts(repo_root);
     skip_opts.changed_files = Some(&docs);
     let skip_out = skip_adapter.lint(&stack, &RemandConfig::default(), &skip_opts);
-    assert!(skip_out.suppressed_ts_rules_by_scope.is_empty());
+    assert!(skip_out.suppressed_guard_rules_by_stack.is_empty());
     assert!(skip_adapter.tools().recorded_requests().is_empty());
 
     let missing_adapter = TsAdapter::with_runner_and_tools(
@@ -60,7 +60,7 @@ fn ts_adapter_does_not_suppress_on_skip_missing_tool_or_crash() {
             .iter()
             .any(|d| d.rule_id == "RMD-ENV-001")
     );
-    assert!(missing_out.suppressed_ts_rules_by_scope.is_empty());
+    assert!(missing_out.suppressed_guard_rules_by_stack.is_empty());
 
     let crash_adapter = TsAdapter::with_runner_and_tools(
         FakeRunner::new(
@@ -74,7 +74,7 @@ fn ts_adapter_does_not_suppress_on_skip_missing_tool_or_crash() {
         FakeToolProvisioner::with_defaults(&cache_root),
     );
     let crash_out = crash_adapter.lint(&stack, &RemandConfig::default(), &opts(repo_root));
-    assert!(crash_out.suppressed_ts_rules_by_scope.is_empty());
+    assert!(crash_out.suppressed_guard_rules_by_stack.is_empty());
 }
 
 #[test]

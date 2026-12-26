@@ -109,7 +109,7 @@ pub(crate) fn run_native_lint<R: CommandRunner>(
         }
     }
 
-    let mut suppressed_ts_rules_by_scope = BTreeMap::new();
+    let mut suppressed_guard_rules_by_stack = BTreeMap::new();
     if all_clean {
         let mut print_args = cmd.prefix_args.to_vec();
         print_args.push("--print-config".to_owned());
@@ -124,14 +124,15 @@ pub(crate) fn run_native_lint<R: CommandRunner>(
         {
             let suppressed = suppressed_from_print_config(&out.stdout, config);
             if !suppressed.is_empty() {
-                suppressed_ts_rules_by_scope.insert(stack.scope.clone(), suppressed);
+                suppressed_guard_rules_by_stack
+                    .insert(("ts".to_owned(), stack.scope.clone()), suppressed);
             }
         }
     }
 
     AdapterCheckOutput {
         diagnostics,
-        suppressed_ts_rules_by_scope,
+        suppressed_guard_rules_by_stack,
     }
 }
 

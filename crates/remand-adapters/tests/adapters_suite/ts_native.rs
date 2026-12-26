@@ -66,8 +66,8 @@ fn vite_plus_repo_runs_native_vp_lint_and_fmt_and_skips_managed_oxc() {
     let out = adapter.lint(&stack, &cfg, &opts(root));
     assert!(out.diagnostics.is_empty());
     let suppressed = out
-        .suppressed_ts_rules_by_scope
-        .get(".")
+        .suppressed_guard_rules_by_stack
+        .get(&("ts".to_owned(), ".".to_owned()))
         .cloned()
         .unwrap_or_default();
     assert!(suppressed.contains("RMD-TST-004"));

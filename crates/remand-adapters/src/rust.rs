@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use crate::process::{
     ChangedScope, CommandRunner, CommandSpec, SystemCommandRunner, changed_scope_for_stack,
     chunk_paths_for_argv, missing_tool_diagnostic, tool_crash_diagnostic,
 };
+use crate::rust_lints::clippy_denies_panic_escapes;
 pub use crate::rust_parse::parse_clippy_json;
 use crate::rust_parse::{parse_cargo_fmt_check, resolve_rust_edition};
 use crate::stream::run_spec_logged;
@@ -243,6 +244,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for RustAdapter<R, P>
             cwd: stack.root.clone(),
             env: Vec::new(),
         };
+        let mut all_clean = false;
         let diagnostics = match run_spec_logged(
             &self.runner,
             self.progress.as_ref(),
@@ -262,7 +264,10 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for RustAdapter<R, P>
                     )]
                 } else {
                     match parse_clippy_json(&out.stdout, &stack.root, &stack.scope) {
-                        Ok(list) if !list.is_empty() || out.status == 0 => list,
+                        Ok(list) if !list.is_empty() || out.status == 0 => {
+                            all_clean = true;
+                            list
+                        }
                         Ok(_) => vec![tool_crash_diagnostic(
                             "cargo clippy",
                             &stack.scope,
@@ -292,9 +297,17 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for RustAdapter<R, P>
             )],
         };
 
+        let mut suppressed_guard_rules_by_stack = BTreeMap::new();
+        if all_clean && clippy_denies_panic_escapes(&stack.root) {
+            suppressed_guard_rules_by_stack.insert(
+                ("rust".to_owned(), stack.scope.clone()),
+                HashSet::from(["RMD-INT-002".to_owned()]),
+            );
+        }
+
         AdapterCheckOutput {
             diagnostics,
-            ..AdapterCheckOutput::default()
+            suppressed_guard_rules_by_stack,
         }
     }
 

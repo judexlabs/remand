@@ -6,6 +6,7 @@ pub mod detect;
 pub mod ephemeral;
 pub mod process;
 mod rust;
+mod rust_lints;
 mod rust_parse;
 mod stream;
 mod support;
@@ -51,7 +52,7 @@ pub struct AdapterRunOptions<'a> {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdapterCheckOutput {
     pub diagnostics: Vec<Diagnostic>,
-    pub suppressed_ts_rules_by_scope: BTreeMap<String, HashSet<String>>,
+    pub suppressed_guard_rules_by_stack: BTreeMap<(String, String), HashSet<String>>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -164,7 +165,7 @@ where
                                             "lint worker thread panicked",
                                             "internal adapter panic",
                                         )],
-                                        suppressed_ts_rules_by_scope: BTreeMap::new(),
+                                        suppressed_guard_rules_by_stack: BTreeMap::new(),
                                     });
                                 let fmt_diags = fmt_handle.join().unwrap_or_else(|_| {
                                     vec![tool_crash_diagnostic(
@@ -215,18 +216,18 @@ where
                         "adapter worker thread panicked",
                         "internal adapter panic",
                     )],
-                    suppressed_ts_rules_by_scope: BTreeMap::new(),
+                    suppressed_guard_rules_by_stack: BTreeMap::new(),
                 },
             })
             .collect()
     });
 
     for out in results {
-        for (scope, rules) in out.suppressed_ts_rules_by_scope {
+        for (stack_key, rules) in out.suppressed_guard_rules_by_stack {
             if !rules.is_empty() {
                 combined
-                    .suppressed_ts_rules_by_scope
-                    .entry(scope)
+                    .suppressed_guard_rules_by_stack
+                    .entry(stack_key)
                     .or_default()
                     .extend(rules);
             }

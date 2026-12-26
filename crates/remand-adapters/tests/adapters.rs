@@ -141,8 +141,8 @@ fn ts_adapter_uses_managed_oxlint_ephemeral_config_fix_and_type_flags() {
     );
     assert!(
         out_no_nm
-            .suppressed_ts_rules_by_scope
-            .get("apps/web")
+            .suppressed_guard_rules_by_stack
+            .get(&("ts".to_owned(), "apps/web".to_owned()))
             .is_some_and(|set| set.contains("RMD-TST-004"))
     );
 

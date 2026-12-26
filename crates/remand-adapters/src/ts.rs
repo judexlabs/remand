@@ -131,7 +131,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
                     diagnostics: missing_tool_diagnostic("ts", &tool, &stack.scope, config)
                         .into_iter()
                         .collect(),
-                    suppressed_ts_rules_by_scope: BTreeMap::new(),
+                    suppressed_guard_rules_by_stack: BTreeMap::new(),
                 };
             }
             TsRunner::Managed => {}
@@ -149,7 +149,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
             Err(err) => {
                 return AdapterCheckOutput {
                     diagnostics: tool_error_diagnostics("ts", &stack.scope, config, &err),
-                    suppressed_ts_rules_by_scope: BTreeMap::new(),
+                    suppressed_guard_rules_by_stack: BTreeMap::new(),
                 };
             }
         };
@@ -167,7 +167,7 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
                             &err.to_string(),
                             "failed to write ephemeral oxlint config",
                         )],
-                        suppressed_ts_rules_by_scope: BTreeMap::new(),
+                        suppressed_guard_rules_by_stack: BTreeMap::new(),
                     };
                 }
             };
@@ -278,15 +278,17 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for TsAdapter<R, P> {
             }
         }
 
-        let mut suppressed_ts_rules_by_scope = BTreeMap::new();
+        let mut suppressed_guard_rules_by_stack = BTreeMap::new();
         if all_clean && !generated.suppressed_guard_rules.is_empty() {
-            suppressed_ts_rules_by_scope
-                .insert(stack.scope.clone(), generated.suppressed_guard_rules);
+            suppressed_guard_rules_by_stack.insert(
+                ("ts".to_owned(), stack.scope.clone()),
+                generated.suppressed_guard_rules,
+            );
         }
 
         AdapterCheckOutput {
             diagnostics,
-            suppressed_ts_rules_by_scope,
+            suppressed_guard_rules_by_stack,
         }
     }
 

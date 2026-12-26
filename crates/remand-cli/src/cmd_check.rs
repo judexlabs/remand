@@ -7,7 +7,6 @@ use remand_adapters::{
     AdapterCheckOutput, AdapterRunOptions, DetectedStack, detect_stacks,
     run_adapters_check_with_progress,
 };
-use remand_core::catalog::RuleCatalog;
 use remand_core::config::{Mode, OutputFormat, RemandConfig, load_config};
 use remand_core::diagnostic::{Diagnostic, Verdict};
 use remand_core::diff::{DiffOptions, collect_diff, compute_tree_hash_with_progress};
@@ -198,7 +197,7 @@ where
     let diff_ref = &diff;
 
     // WHY: Run tree hashing, tree-sitter guards/ratchets, and read-only native adapters concurrently.
-    let (tree_hash_res, guards_ratchet_res, (adapter_diags, suppressed_by_scope)) =
+    let (tree_hash_res, guards_ratchet_res, (adapter_diags, suppressed_by_stack)) =
         std::thread::scope(|scope| {
             let hash_progress = Arc::clone(&progress);
             let hash_handle = need_tree_hash.then(|| {
@@ -280,7 +279,7 @@ where
                 let adapter_out = run_adapters(&stacks, cfg_ref, &verify_opts);
                 (
                     adapter_out.diagnostics,
-                    adapter_out.suppressed_ts_rules_by_scope,
+                    adapter_out.suppressed_guard_rules_by_stack,
                 )
             };
 
@@ -306,10 +305,10 @@ where
     let (guard_diags, ratchet_out) = guards_ratchet_res?;
 
     diagnostics.extend(adapter_diags);
-    diagnostics.extend(filter_suppressed_ts_guard_diagnostics(
+    diagnostics.extend(filter_suppressed_guard_diagnostics(
         guard_diags,
         &stacks,
-        &suppressed_by_scope,
+        &suppressed_by_stack,
     ));
 
     let ratchet_summary = match ratchet_out {
@@ -387,29 +386,28 @@ fn summarize_ratchet(report: &RatchetReport) -> serde_json::Value {
     })
 }
 
-fn filter_suppressed_ts_guard_diagnostics(
+fn filter_suppressed_guard_diagnostics(
     guard_diags: Vec<Diagnostic>,
     stacks: &[DetectedStack],
-    suppressed_by_scope: &BTreeMap<String, HashSet<String>>,
+    suppressed_by_stack: &BTreeMap<(String, String), HashSet<String>>,
 ) -> Vec<Diagnostic> {
-    if suppressed_by_scope.is_empty() {
+    if suppressed_by_stack.is_empty() {
         return guard_diags;
     }
-    let catalog_superseded = RuleCatalog::builtin().superseded_by_active_lint();
     guard_diags
         .into_iter()
         .filter(|diag| {
-            if diag.rule_id == "RMD-WVR-001"
-                || !catalog_superseded.contains(diag.rule_id.as_str())
-                || !is_js_ts_path(&diag.file)
-            {
+            if diag.rule_id == "RMD-WVR-001" {
                 return true;
             }
-            let norm_file = normalize_posix(&diag.file);
-            let Some(scope) = matching_ts_stack_scope(&norm_file, stacks) else {
+            let Some(lang) = guard_file_language(&diag.file) else {
                 return true;
             };
-            let Some(rules) = suppressed_by_scope.get(scope) else {
+            let norm_file = normalize_posix(&diag.file);
+            let Some(scope) = matching_stack_scope(&norm_file, stacks, lang) else {
+                return true;
+            };
+            let Some(rules) = suppressed_by_stack.get(&(lang.to_owned(), scope.to_owned())) else {
                 return true;
             };
             !rules.contains(&diag.rule_id)
@@ -417,11 +415,26 @@ fn filter_suppressed_ts_guard_diagnostics(
         .collect()
 }
 
-fn matching_ts_stack_scope<'a>(norm_file: &str, stacks: &'a [DetectedStack]) -> Option<&'a str> {
+fn guard_file_language(path: &str) -> Option<&'static str> {
+    let file_name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    if is_js_ts_path(&file_name) {
+        Some("ts")
+    } else if file_name.ends_with(".rs") {
+        Some("rust")
+    } else {
+        None
+    }
+}
+
+fn matching_stack_scope<'a>(
+    norm_file: &str,
+    stacks: &'a [DetectedStack],
+    lang: &str,
+) -> Option<&'a str> {
     stacks
         .iter()
         .filter(|s| {
-            s.language == "ts"
+            s.language == lang
                 && (s.scope == "."
                     || norm_file == s.scope
                     || norm_file.starts_with(&format!("{}/", s.scope)))
