@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="https://judexlabs.com/remand">
+  <a href="https://remand.judexlabs.com">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/judexlabs/.github/release/brand/judex-mark-dark.svg" />
       <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/judexlabs/.github/release/brand/judex-mark-light.svg" />
@@ -9,9 +9,9 @@
   <h1>Remand</h1>
   <p><strong>The standalone agent-first static lint, format, and integrity gate.</strong></p>
   <p>
-    <a href="https://judexlabs.com/remand">Overview</a> &#183;
-    <a href="https://judexlabs.com/docs/remand">Docs</a> &#183;
-    <a href="https://judexlabs.com/docs/remand/rules">Rules</a> &#183;
+    <a href="https://remand.judexlabs.com">Overview</a> &#183;
+    <a href="https://remand.judexlabs.com/docs">Docs</a> &#183;
+    <a href="https://remand.judexlabs.com/docs/rules">Rules</a> &#183;
     <a href="https://github.com/judexlabs/remand/releases">Releases</a> &#183;
     <a href="https://crates.io/crates/remand-cli">crates.io</a> &#183;
     <a href="https://www.npmjs.com/package/@judexlabs/remand-lint">npm (@judexlabs/remand-lint)</a> &#183;

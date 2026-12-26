@@ -54,7 +54,7 @@ export const STATIC_ECOSYSTEM_CATALOG: EcosystemCatalog = {
       status: 'live',
       href: 'https://remand.judexlabs.com',
       supportsLocalePrefix: true,
-      docsHref: 'https://judexlabs.com/docs/remand',
+      docsHref: 'https://remand.judexlabs.com/docs',
       repoUrl: 'https://github.com/judexlabs/remand',
     },
     {
@@ -69,7 +69,7 @@ export const STATIC_ECOSYSTEM_CATALOG: EcosystemCatalog = {
       status: 'live',
       href: 'https://inquest.judexlabs.com',
       supportsLocalePrefix: true,
-      docsHref: 'https://judexlabs.com/docs/inquest',
+      docsHref: 'https://inquest.judexlabs.com/docs',
       repoUrl: 'https://github.com/judexlabs/inquest',
     },
     {
@@ -110,6 +110,19 @@ export const STATIC_ECOSYSTEM_CATALOG: EcosystemCatalog = {
       href: 'https://github.com/judexlabs/assize',
       supportsLocalePrefix: false,
       repoUrl: 'https://github.com/judexlabs/assize',
+    },
+    {
+      id: 'rostra',
+      group: 'foundation',
+      name: 'Rostra',
+      subtitle: {
+        en: '2D/3D deterministic staging & render',
+        'zh-cn': '2D/3D 确定性制片与渲染内核',
+      },
+      status: 'dev',
+      href: 'https://github.com/judexlabs/rostra',
+      supportsLocalePrefix: false,
+      repoUrl: 'https://github.com/judexlabs/rostra',
     },
   ],
 };

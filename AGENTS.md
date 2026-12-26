@@ -102,6 +102,6 @@ pnpm release lint [patch|minor|major|prepatch|preminor|premajor|<semver>] [--pre
 
 ### Website & Documentation Sync
 
+- `apps/site` reads same-repo `catalog/rules.json`, `Cargo.toml`, and `packages/remand-lint/package.json` directly (zero `website` sync on normal releases).
 - Keep `apps/site` aligned when changing `catalog/rules.json`, `@judexlabs/remand-lint` rules, CLI subcommands, MCP tools, `remand.toml` config schema, or supported stacks, and verify with `pnpm site:build && pnpm site:check && pnpm site:test`.
 - Package versions (`remand-cli` on crates.io, `@judexlabs/remand-lint` on npm) are fetched dynamically by `https://judexlabs.com/api/versions`.
-- Whenever changing `catalog/rules.json`, `@judexlabs/remand-lint` rules, CLI subcommands, MCP tools, `remand.toml` config schema, or supported stacks, update `src/data/upstream/remand.json` and `src/content/docs/{en,zh-cn}/remand/` in `https://github.com/judexlabs/website` and verify with `pnpm build && pnpm check && pnpm test`.

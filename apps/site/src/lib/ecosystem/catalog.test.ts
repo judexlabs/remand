@@ -26,7 +26,7 @@ function replaceFirstItemHref(href: string): Record<string, unknown> {
 }
 
 describe('ecosystem catalog', () => {
-  it('exposes the canonical ecosystem.json URL and 6-product static catalog', () => {
+  it('exposes the canonical ecosystem.json URL and 7-product static catalog', () => {
     expect(ECOSYSTEM_CATALOG_URL).toBe('https://judexlabs.com/ecosystem.json');
     expect(STATIC_ECOSYSTEM_CATALOG.schemaVersion).toBe(1);
     expect(STATIC_ECOSYSTEM_CATALOG.orgHomeUrl).toBe('https://judexlabs.com');
@@ -42,6 +42,7 @@ describe('ecosystem catalog', () => {
         stage: item.stage,
         status: item.status,
         href: item.href,
+        docsHref: item.docsHref,
         supportsLocalePrefix: item.supportsLocalePrefix,
       })),
     ).toEqual([
@@ -51,6 +52,7 @@ describe('ecosystem catalog', () => {
         stage: '01',
         status: 'live',
         href: 'https://docket.judexlabs.com',
+        docsHref: undefined,
         supportsLocalePrefix: false,
       },
       {
@@ -59,6 +61,7 @@ describe('ecosystem catalog', () => {
         stage: '02',
         status: 'live',
         href: 'https://remand.judexlabs.com',
+        docsHref: 'https://remand.judexlabs.com/docs',
         supportsLocalePrefix: true,
       },
       {
@@ -67,6 +70,7 @@ describe('ecosystem catalog', () => {
         stage: '03',
         status: 'live',
         href: 'https://inquest.judexlabs.com',
+        docsHref: 'https://inquest.judexlabs.com/docs',
         supportsLocalePrefix: true,
       },
       {
@@ -75,6 +79,7 @@ describe('ecosystem catalog', () => {
         stage: undefined,
         status: 'live',
         href: 'https://rubric.judexlabs.com',
+        docsHref: undefined,
         supportsLocalePrefix: false,
       },
       {
@@ -83,6 +88,7 @@ describe('ecosystem catalog', () => {
         stage: undefined,
         status: 'dev',
         href: 'https://github.com/judexlabs/miter',
+        docsHref: undefined,
         supportsLocalePrefix: false,
       },
       {
@@ -91,6 +97,16 @@ describe('ecosystem catalog', () => {
         stage: undefined,
         status: 'dev',
         href: 'https://github.com/judexlabs/assize',
+        docsHref: undefined,
+        supportsLocalePrefix: false,
+      },
+      {
+        id: 'rostra',
+        group: 'foundation',
+        stage: undefined,
+        status: 'dev',
+        href: 'https://github.com/judexlabs/rostra',
+        docsHref: undefined,
         supportsLocalePrefix: false,
       },
     ]);
@@ -216,6 +232,7 @@ describe('ecosystem catalog', () => {
     const rubric = byId.get('rubric');
     const miter = byId.get('miter');
     const assize = byId.get('assize');
+    const rostra = byId.get('rostra');
 
     expect(docket && resolveEcosystemHref(docket, 'en')).toBe('https://docket.judexlabs.com');
     expect(docket && resolveEcosystemHref(docket, 'zh-cn')).toBe('https://docket.judexlabs.com');
@@ -243,6 +260,13 @@ describe('ecosystem catalog', () => {
     );
     expect(assize && resolveEcosystemHref(assize, 'zh-cn')).toBe(
       'https://github.com/judexlabs/assize',
+    );
+
+    expect(rostra && resolveEcosystemHref(rostra, 'en')).toBe(
+      'https://github.com/judexlabs/rostra',
+    );
+    expect(rostra && resolveEcosystemHref(rostra, 'zh-cn')).toBe(
+      'https://github.com/judexlabs/rostra',
     );
 
     expect(resolveOrgHomeHref(STATIC_ECOSYSTEM_CATALOG, 'en')).toBe('https://judexlabs.com');
