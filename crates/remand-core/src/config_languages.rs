@@ -1,7 +1,11 @@
+#[path = "config_languages_validate.rs"]
+mod validate;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use self::validate::validate_languages_config;
 use super::{ConfigError, Toggle, default_true};
 
 const BUILTIN_LANGUAGES: &[&str] = &["ts", "rust"];
@@ -14,6 +18,15 @@ pub struct LanguagesConfig {
     pub rust: RustLanguageConfig,
     #[serde(flatten)]
     pub custom: BTreeMap<String, CustomLanguageConfig>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TsSource {
+    #[default]
+    Auto,
+    Native,
+    Managed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -69,6 +82,12 @@ pub struct TsLanguageConfig {
     #[serde(default)]
     pub enabled: Toggle,
     #[serde(default)]
+    pub source: TsSource,
+    #[serde(default)]
+    pub lint_command: Option<Vec<String>>,
+    #[serde(default)]
+    pub fmt_command: Option<Vec<String>>,
+    #[serde(default)]
     pub preset: TsPreset,
     #[serde(default)]
     pub type_aware: Toggle,
@@ -90,6 +109,9 @@ impl Default for TsLanguageConfig {
     fn default() -> Self {
         Self {
             enabled: Toggle::Auto,
+            source: TsSource::Auto,
+            lint_command: None,
+            fmt_command: None,
             preset: TsPreset::Strict,
             type_aware: Toggle::Auto,
             type_check: Toggle::Auto,
@@ -220,145 +242,6 @@ pub struct CustomFmtConfig {
     pub check_format: CustomFmtCheckFormat,
 }
 
-pub fn validate_languages_config(languages: &LanguagesConfig) -> Result<(), ConfigError> {
-    for (id, lang) in &languages.custom {
-        if id.trim().is_empty() || BUILTIN_LANGUAGES.contains(&id.as_str()) {
-            return Err(validation_err(format!(
-                "invalid custom language key `{id}`"
-            )));
-        }
-        if lang.extensions.is_empty() && lang.manifests.is_empty() {
-            return Err(validation_err(format!(
-                "languages.{id} must declare at least one entry in `extensions` or `manifests`"
-            )));
-        }
-        if let Some(tool) = &lang.tool {
-            validate_custom_tool(id, tool)?;
-        }
-        if let Some(lint) = &lang.lint {
-            validate_custom_lint(id, lint)?;
-        }
-        if let Some(fmt) = &lang.fmt {
-            validate_custom_fmt(id, fmt)?;
-        }
-    }
-    Ok(())
-}
-
-fn validate_custom_tool(id: &str, tool: &CustomToolConfig) -> Result<(), ConfigError> {
-    if tool.bin.trim().is_empty() {
-        return Err(validation_err(format!(
-            "languages.{id}.tool.bin must not be empty"
-        )));
-    }
-    match tool.provider {
-        CustomToolProvider::System => Ok(()),
-        CustomToolProvider::Binary => {
-            if !tool
-                .version
-                .as_deref()
-                .is_some_and(|v| !v.trim().is_empty())
-            {
-                return Err(validation_err(format!(
-                    "languages.{id}.tool.version is required for provider \"binary\""
-                )));
-            }
-            if !tool.url.as_deref().is_some_and(|u| !u.trim().is_empty()) {
-                return Err(validation_err(format!(
-                    "languages.{id}.tool.url is required for provider \"binary\""
-                )));
-            }
-            let sha_ok = tool
-                .sha256
-                .as_deref()
-                .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-            if !sha_ok {
-                return Err(validation_err(format!(
-                    "languages.{id}.tool.sha256 must be a 64-character hex string for provider \"binary\""
-                )));
-            }
-            Ok(())
-        }
-        CustomToolProvider::Npm => {
-            if tool.version.is_none() && tool.packages.is_empty() {
-                return Err(validation_err(format!(
-                    "languages.{id}.tool must specify `version` or `packages` for provider \"npm\""
-                )));
-            }
-            if let Some(version) = &tool.version
-                && !is_exact_semver(version)
-            {
-                return Err(validation_err(format!(
-                    "languages.{id}.tool.version `{version}` must be an exact semver version (no ranges)"
-                )));
-            }
-            for (pkg, version) in &tool.packages {
-                if pkg.trim().is_empty() || !is_exact_semver(version) {
-                    return Err(validation_err(format!(
-                        "languages.{id}.tool.packages[\"{pkg}\"] = `{version}` must use a non-empty name and exact semver version"
-                    )));
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
-fn validate_custom_lint(id: &str, lint: &CustomLintConfig) -> Result<(), ConfigError> {
-    if lint.command.is_empty() {
-        return Err(validation_err(format!(
-            "languages.{id}.lint.command must not be empty"
-        )));
-    }
-    if let Some(fix_cmd) = &lint.fix_command
-        && fix_cmd.is_empty()
-    {
-        return Err(validation_err(format!(
-            "languages.{id}.lint.fix_command must not be empty"
-        )));
-    }
-    if lint.format == CustomLintFormat::Regex {
-        let pattern = lint
-            .regex
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| {
-                validation_err(format!(
-                    "languages.{id}.lint.regex is required when format = \"regex\""
-                ))
-            })?;
-        let compiled = regex::Regex::new(pattern).map_err(|err| {
-            validation_err(format!(
-                "languages.{id}.lint.regex failed to compile: {err}"
-            ))
-        })?;
-        let has_file = compiled.capture_names().flatten().any(|n| n == "file");
-        let has_message = compiled.capture_names().flatten().any(|n| n == "message");
-        if !has_file || !has_message {
-            return Err(validation_err(format!(
-                "languages.{id}.lint.regex must define named capture groups `file` and `message`"
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn validate_custom_fmt(id: &str, fmt: &CustomFmtConfig) -> Result<(), ConfigError> {
-    if fmt.command.is_empty() {
-        return Err(validation_err(format!(
-            "languages.{id}.fmt.command must not be empty"
-        )));
-    }
-    if let Some(check_cmd) = &fmt.check_command
-        && check_cmd.is_empty()
-    {
-        return Err(validation_err(format!(
-            "languages.{id}.fmt.check_command must not be empty"
-        )));
-    }
-    Ok(())
-}
-
 pub(super) fn is_exact_semver(raw: &str) -> bool {
     let (without_build, build) = match raw.split_once('+') {
         Some((left, right)) => (left, Some(right)),
@@ -414,10 +297,6 @@ fn is_semver_ident(ident: &str) -> bool {
         && ident
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-}
-
-fn validation_err(message: String) -> ConfigError {
-    ConfigError::Validation { message }
 }
 
 fn default_print_width() -> usize {

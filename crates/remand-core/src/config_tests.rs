@@ -34,6 +34,9 @@ fn default_config_matches_spec_v2_values() {
     assert_eq!(cfg.guards.max_file_lines, 500);
     assert_eq!(cfg.guards.max_files_per_dir, 20);
     assert_eq!(cfg.languages.ts.enabled, Toggle::Auto);
+    assert_eq!(cfg.languages.ts.source, TsSource::Auto);
+    assert_eq!(cfg.languages.ts.lint_command, None);
+    assert_eq!(cfg.languages.ts.fmt_command, None);
     assert_eq!(cfg.languages.ts.preset, TsPreset::Strict);
     assert_eq!(cfg.languages.ts.type_aware, Toggle::Auto);
     assert_eq!(cfg.languages.ts.type_check, Toggle::Auto);
