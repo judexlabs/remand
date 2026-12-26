@@ -292,7 +292,7 @@ describe('SiteHeader', () => {
           'https://miter.judexlabs.com',
         );
       });
-      expect(panel.getAllByText('In Dev')).toHaveLength(2);
+      expect(panel.getAllByText('In Dev')).toHaveLength(1);
       expect(requestedUrls).toHaveLength(1);
 
       rerender(

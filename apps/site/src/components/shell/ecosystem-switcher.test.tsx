@@ -120,12 +120,12 @@ describe('EcosystemSwitcher', () => {
     expect(miterLink).toHaveAttribute('target', '_blank');
     expect(miterLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(assizeLink).toHaveAttribute('href', 'https://github.com/judexlabs/assize');
-    expect(rostraLink).toHaveAttribute('href', 'https://github.com/judexlabs/rostra');
+    expect(rostraLink).toHaveAttribute('href', 'https://rostra.judexlabs.com');
 
-    expect(screen.getAllByText('In Dev')).toHaveLength(3);
+    expect(screen.getAllByText('In Dev')).toHaveLength(2);
     expect(miterLink).toHaveTextContent('In Dev');
     expect(assizeLink).toHaveTextContent('In Dev');
-    expect(rostraLink).toHaveTextContent('In Dev');
+    expect(rostraLink).not.toHaveTextContent('In Dev');
   });
 
   it('fetches live catalog with credentials omit, updates status, and keeps hrefOverrides winning', async () => {
@@ -166,7 +166,7 @@ describe('EcosystemSwitcher', () => {
       expect(miterLink).toHaveAttribute('href', 'https://miter.judexlabs.com/zh-cn');
     });
 
-    expect(screen.getAllByText('开发中')).toHaveLength(2);
+    expect(screen.getAllByText('开发中')).toHaveLength(1);
     expect(miterLink).not.toHaveTextContent('开发中');
 
     const remandLink = screen.getByRole('link', { name: /Remand/i });
@@ -289,7 +289,7 @@ describe('EcosystemSwitcher', () => {
       'href',
       'https://docket.judexlabs.com',
     );
-    expect(screen.getAllByText('In Dev')).toHaveLength(3);
+    expect(screen.getAllByText('In Dev')).toHaveLength(2);
   });
 
   it('treats protocol-relative URLs as external with noopener noreferrer', async () => {
@@ -346,7 +346,7 @@ describe('EcosystemSwitcher', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getAllByText('In Dev')).toHaveLength(3);
+    expect(screen.getAllByText('In Dev')).toHaveLength(2);
   });
 
   it('invokes default globalThis.fetch with globalThis as receiver when fetcher prop is omitted', async () => {
@@ -385,7 +385,7 @@ describe('EcosystemSwitcher', () => {
         'href',
         'https://miter.judexlabs.com',
       );
-      expect(screen.getAllByText('In Dev')).toHaveLength(2);
+      expect(screen.getAllByText('In Dev')).toHaveLength(1);
     } finally {
       globalThis.fetch = originalFetch;
     }

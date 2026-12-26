@@ -104,10 +104,10 @@ describe('ecosystem catalog', () => {
         id: 'rostra',
         group: 'foundation',
         stage: undefined,
-        status: 'dev',
-        href: 'https://github.com/judexlabs/rostra',
-        docsHref: undefined,
-        supportsLocalePrefix: false,
+        status: 'live',
+        href: 'https://rostra.judexlabs.com',
+        docsHref: 'https://rostra.judexlabs.com/docs',
+        supportsLocalePrefix: true,
       },
     ]);
 
@@ -262,11 +262,9 @@ describe('ecosystem catalog', () => {
       'https://github.com/judexlabs/assize',
     );
 
-    expect(rostra && resolveEcosystemHref(rostra, 'en')).toBe(
-      'https://github.com/judexlabs/rostra',
-    );
+    expect(rostra && resolveEcosystemHref(rostra, 'en')).toBe('https://rostra.judexlabs.com');
     expect(rostra && resolveEcosystemHref(rostra, 'zh-cn')).toBe(
-      'https://github.com/judexlabs/rostra',
+      'https://rostra.judexlabs.com/zh-cn',
     );
 
     expect(resolveOrgHomeHref(STATIC_ECOSYSTEM_CATALOG, 'en')).toBe('https://judexlabs.com');
