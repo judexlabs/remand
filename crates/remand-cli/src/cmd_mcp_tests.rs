@@ -376,11 +376,11 @@ fn mcp_forwards_exact_options_for_check_lint_tools_status_fmt_and_fix() {
     };
     let provisioner = FakeProvisioner {
         entries: vec![ToolStatusEntry {
-            id: "ruff".to_owned(),
-            provider: "binary",
-            version: "0.17.8".to_owned(),
+            id: "cargo".to_owned(),
+            provider: "system",
+            version: "system".to_owned(),
             installed: true,
-            path: Some(PathBuf::from("cache/ruff")),
+            path: Some(PathBuf::from("cargo")),
             detail: None,
         }],
     };
@@ -429,7 +429,7 @@ fn mcp_forwards_exact_options_for_check_lint_tools_status_fmt_and_fix() {
     assert_eq!(tools_json["cache_root"], cache_dir.display().to_string());
     assert_eq!(tools_json["installed"], 1);
     assert_eq!(tools_json["missing"], 0);
-    assert_eq!(tools_json["tools"][0]["id"], "ruff");
+    assert_eq!(tools_json["tools"][0]["id"], "cargo");
 
     assert_eq!(parse_tool_json(&responses[3])["schema_version"], 2);
     assert_eq!(parse_tool_json(&responses[4])["schema_version"], 2);

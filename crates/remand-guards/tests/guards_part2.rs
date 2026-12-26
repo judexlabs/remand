@@ -88,7 +88,7 @@ fn run(dir: &Path, diff: &DiffSnapshot, opts: &GuardRunOptions) -> GuardOutput {
 }
 
 #[test]
-fn rmd_tst_001_blocks_new_skip_only_ignore_across_4_languages_even_with_waiver() {
+fn rmd_tst_001_blocks_new_skip_only_ignore_across_ts_and_rust_even_with_waiver() {
     let dir = match tempfile::tempdir() {
         Ok(d) => d,
         Err(err) => panic!("tempdir failed: {err}"),
@@ -122,48 +122,11 @@ mod tests {
     }
 }
 ";
-    let py_src = "\
-import pytest
-
-# WAIVER(ticket-3): needs fix
-@pytest.mark.skip(reason='broken')
-def test_skipped():
-    actual = 1
-    assert actual == 1
-
-@pytest.mark.xfail
-def test_xfail():
-    actual = 2
-    assert actual == 2
-
-def test_runtime_skip():
-    pytest.skip('nope')
-";
-    let go_src = "\
-package demo
-
-import \"testing\"
-
-// WAIVER(ticket-4): skip temporarily
-func TestSkipped(t *testing.T) {
-    t.Skip(\"broken\")
-}
-
-func TestSkippedNow(t *testing.T) {
-    t.SkipNow()
-}
-
-func TestSkippedFmt(t *testing.T) {
-    t.Skipf(\"%s\", \"broken\")
-}
-";
     let diff = make_diff(
         dir.path(),
         vec![
             added_file("tests/skip.test.ts", ts_src),
             added_file("src/skip_mod.rs", rs_src),
-            added_file("tests/test_skip.py", py_src),
-            added_file("pkg/skip_test.go", go_src),
         ],
     );
 
@@ -179,16 +142,6 @@ func TestSkippedFmt(t *testing.T) {
         assert_eq!(
             rule_count(&out, "RMD-TST-001", "src/skip_mod.rs"),
             1,
-            "mode={mode}"
-        );
-        assert_eq!(
-            rule_count(&out, "RMD-TST-001", "tests/test_skip.py"),
-            3,
-            "mode={mode}"
-        );
-        assert_eq!(
-            rule_count(&out, "RMD-TST-001", "pkg/skip_test.go"),
-            3,
             "mode={mode}"
         );
     }
@@ -405,48 +358,14 @@ mod tests {
     }
 }
 ";
-    let py_src = "\
-def test_tautology():
-    assert True
-
-def test_empty():
-    pass
-
-def test_real():
-    assert compute() == 42
-";
-    let go_src = "\
-package demo
-
-import (
-    \"testing\"
-    \"github.com/stretchr/testify/assert\"
-)
-
-func TestEmpty(t *testing.T) {}
-
-func TestTautology(t *testing.T) {
-    assert.True(t, true)
-}
-
-func TestReal(t *testing.T) {
-    if got := compute(); got != 42 {
-        t.Errorf(\"got %d\", got)
-    }
-}
-";
     let diff = make_diff(
         dir.path(),
         vec![
             added_file("tests/taut.test.ts", ts_src),
             added_file("src/taut.rs", rs_src),
-            added_file("tests/test_taut.py", py_src),
-            added_file("pkg/taut_test.go", go_src),
         ],
     );
     let out = run(dir.path(), &diff, &default_opts(Mode::Agent));
     assert_eq!(rule_count(&out, "RMD-TST-003", "tests/taut.test.ts"), 2);
     assert_eq!(rule_count(&out, "RMD-TST-003", "src/taut.rs"), 2);
-    assert_eq!(rule_count(&out, "RMD-TST-003", "tests/test_taut.py"), 2);
-    assert_eq!(rule_count(&out, "RMD-TST-003", "pkg/taut_test.go"), 2);
 }

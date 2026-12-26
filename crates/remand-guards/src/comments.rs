@@ -38,7 +38,7 @@ pub(crate) fn check_comments(root: Node<'_>, ctx: &CommentCheckContext<'_>) -> V
     let mut diagnostics = Vec::new();
     let mut allowed_continuation: Option<(usize, usize)> = None;
 
-    for (idx, &node) in comments.iter().enumerate() {
+    for &node in &comments {
         let line = start_line(node);
         let col = start_col(node);
         let raw = node_text(node, ctx.source);
@@ -47,7 +47,7 @@ pub(crate) fn check_comments(root: Node<'_>, ctx: &CommentCheckContext<'_>) -> V
         let is_cont = allowed_continuation
             .is_some_and(|(prev_end, prev_col)| line == prev_end + 1 && col == prev_col);
 
-        let allow_kind = classify_comment(ctx, node, raw, trimmed, &comments, idx);
+        let allow_kind = classify_comment(ctx, node, raw, trimmed);
 
         let allowed = match allow_kind {
             AllowKind::Continuable => {
@@ -104,8 +104,6 @@ fn classify_comment(
     node: Node<'_>,
     raw: &str,
     trimmed: &str,
-    comments: &[Node<'_>],
-    idx: usize,
 ) -> AllowKind {
     if start_line(node) == 1 && trimmed.starts_with("#!") {
         return AllowKind::Single;
@@ -128,18 +126,8 @@ fn classify_comment(
     {
         return AllowKind::Single;
     }
-    match ctx.lang {
-        GuardLang::TypeScript | GuardLang::Tsx | GuardLang::JavaScript => {
-            if is_tsdoc_comment(trimmed, body, node) {
-                return AllowKind::Single;
-            }
-        }
-        GuardLang::Go => {
-            if is_go_doc_comment(comments, idx, ctx.source) {
-                return AllowKind::Continuable;
-            }
-        }
-        GuardLang::Rust | GuardLang::Python => {}
+    if ctx.lang.is_js_ts() && is_tsdoc_comment(trimmed, body, node) {
+        return AllowKind::Single;
     }
     AllowKind::None
 }
@@ -201,21 +189,6 @@ fn is_tooling_directive(raw: &str, body: &str, lang: GuardLang) -> bool {
                 || lower.starts_with("tarpaulin")
                 || lower.starts_with("clippy::")
         }
-        GuardLang::Python => {
-            lower.starts_with("type:")
-                || lower.starts_with("mypy:")
-                || lower.starts_with("pyright:")
-                || lower.starts_with("fmt:")
-                || lower.starts_with("isort:")
-                || lower.contains("coding:")
-                || lower.contains("coding=")
-        }
-        GuardLang::Go => {
-            let trimmed = raw.trim_start();
-            trimmed.starts_with("//go:")
-                || trimmed.starts_with("//export ")
-                || lower.starts_with("+build ")
-        }
     }
 }
 
@@ -253,55 +226,6 @@ fn is_rustdoc_comment(trimmed: &str) -> bool {
             && !trimmed.starts_with("/**/")
             && !trimmed.starts_with("/***"))
         || trimmed.starts_with("/*!")
-}
-
-fn is_go_doc_comment(comments: &[Node<'_>], idx: usize, source: &str) -> bool {
-    let mut group_end = idx;
-    while group_end + 1 < comments.len() {
-        let cur = comments[group_end];
-        let next = comments[group_end + 1];
-        if start_line(next) == end_line(cur) + 1 && start_col(next) == start_col(cur) {
-            group_end += 1;
-        } else {
-            break;
-        }
-    }
-    let last = comments[group_end];
-    let Some(target) = next_non_comment_named_sibling(last) else {
-        return false;
-    };
-    if start_line(target) != end_line(last) + 1 {
-        return false;
-    }
-    match target.kind() {
-        "package_clause" => true,
-        "function_declaration" | "method_declaration" => target
-            .child_by_field_name("name")
-            .is_some_and(|name| is_go_exported(node_text(name, source))),
-        "type_declaration" => go_decl_has_exported_name(target, "type_spec", source),
-        "var_declaration" => go_decl_has_exported_name(target, "var_spec", source),
-        "const_declaration" => go_decl_has_exported_name(target, "const_spec", source),
-        _ => false,
-    }
-}
-
-fn go_decl_has_exported_name(decl: Node<'_>, spec_kind: &str, source: &str) -> bool {
-    let mut cursor = decl.walk();
-    for child in decl.named_children(&mut cursor) {
-        if child.kind() == spec_kind
-            && let Some(name) = child.child_by_field_name("name")
-            && is_go_exported(node_text(name, source))
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_go_exported(name: &str) -> bool {
-    name.chars()
-        .next()
-        .is_some_and(|ch| ch.is_ascii_uppercase())
 }
 
 fn next_non_comment_named_sibling(node: Node<'_>) -> Option<Node<'_>> {

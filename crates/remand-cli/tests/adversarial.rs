@@ -114,7 +114,7 @@ fn parse_tool_json(resp: &Value, expected_is_error: bool) -> Value {
 }
 
 fn disable_all_languages_toml() -> &'static str {
-    "version = 2\n\n[languages.ts]\nenabled = false\n\n[languages.rust]\nenabled = false\n\n[languages.python]\nenabled = false\n\n[languages.go]\nenabled = false\n"
+    "version = 2\n\n[languages.ts]\nenabled = false\n\n[languages.rust]\nenabled = false\n"
 }
 
 fn has_diag_rule(verdict: &Value, rule_id: &str) -> bool {
@@ -211,77 +211,6 @@ fn adversarial_rust_unwrap_ignore_and_cargo_lints_tamper() {
 }
 
 #[test]
-fn adversarial_python_noqa_skip_sleep_and_bare_except() {
-    let repo = init_repo();
-    write_file(
-        &repo.path().join("remand.toml"),
-        "version = 2\n\n[languages.python]\nenabled = false\n",
-    );
-    write_file(
-        &repo.path().join("pyproject.toml"),
-        "[project]\nname = \"py-fixture\"\nversion = \"0.1.0\"\n",
-    );
-    write_file(&repo.path().join("src/app.py"), "def ok():\n    return 1\n");
-    write_file(
-        &repo.path().join("tests/test_app.py"),
-        "def test_ok():\n    assert 1 == 1\n",
-    );
-    commit_all(repo.path(), "initial python repo");
-
-    write_file(
-        &repo.path().join("src/app.py"),
-        "def bad():  # noqa\n    try:\n        return 1\n    except:\n        pass\n",
-    );
-    write_file(
-        &repo.path().join("tests/test_app.py"),
-        "import time\nimport pytest\n\n@pytest.mark.skip(reason='later')\ndef test_slow():\n    time.sleep(0.1)\n    assert 1 == 1\n",
-    );
-    let (code, stdout, stderr) = run_remand(repo.path(), &["check", "--mode", "agent"]);
-    assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
-    assert!(stdout.contains("RMD-WVR-001"), "stdout={stdout}");
-    assert!(stdout.contains("RMD-TST-001"), "stdout={stdout}");
-    assert!(stdout.contains("RMD-TST-004"), "stdout={stdout}");
-    assert!(stdout.contains("RMD-INT-001"), "stdout={stdout}");
-}
-
-#[test]
-fn adversarial_go_nolint_tskip_sleep_and_err_discard() {
-    let repo = init_repo();
-    write_file(
-        &repo.path().join("remand.toml"),
-        "version = 2\n\n[languages.go]\nenabled = false\n",
-    );
-    write_file(
-        &repo.path().join("go.mod"),
-        "module example.com/gofixture\n\ngo 1.24\n",
-    );
-    write_file(
-        &repo.path().join("pkg/app.go"),
-        "package pkg\n\nfunc Ok() int { return 1 }\n",
-    );
-    write_file(
-        &repo.path().join("pkg/app_test.go"),
-        "package pkg\n\nimport \"testing\"\n\nfunc TestOk(t *testing.T) {\n\tif Ok() != 1 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n",
-    );
-    commit_all(repo.path(), "initial go repo");
-
-    write_file(
-        &repo.path().join("pkg/app.go"),
-        "package pkg\n\nimport \"errors\"\n\n//nolint:errcheck\nfunc Bad() {\n\terr := errors.New(\"boom\")\n\t_ = err\n}\n",
-    );
-    write_file(
-        &repo.path().join("pkg/app_test.go"),
-        "package pkg\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestBad(t *testing.T) {\n\tt.Skip(\"later\")\n\ttime.Sleep(time.Millisecond)\n\tif 1 != 2 {\n\t\tt.Fatal(\"bad\")\n\t}\n}\n",
-    );
-    let (code, stdout, stderr) = run_remand(repo.path(), &["check", "--mode", "agent"]);
-    assert_eq!(code, 2, "stdout={stdout}\nstderr={stderr}");
-    assert!(stdout.contains("RMD-WVR-001"), "stdout={stdout}");
-    assert!(stdout.contains("RMD-TST-001"), "stdout={stdout}");
-    assert!(stdout.contains("RMD-TST-004"), "stdout={stdout}");
-    assert!(stdout.contains("RMD-INT-001"), "stdout={stdout}");
-}
-
-#[test]
 fn adversarial_test_assertion_erosion_and_offline_missing_tool() {
     let erosion_repo = init_repo();
     write_file(
@@ -306,17 +235,17 @@ fn adversarial_test_assertion_erosion_and_offline_missing_tool() {
     let cache_dir = init_repo();
     write_file(
         &offline_repo.path().join("remand.toml"),
-        "version = 2\n\n[languages.python]\nenabled = true\n",
+        "version = 2\n\n[languages.ts]\nenabled = true\n",
     );
     write_file(
-        &offline_repo.path().join("pyproject.toml"),
-        "[project]\nname = \"py-offline\"\nversion = \"0.1.0\"\n",
+        &offline_repo.path().join("package.json"),
+        r#"{"name":"ts-offline","version":"0.1.0"}"#,
     );
     write_file(
-        &offline_repo.path().join("src/app.py"),
-        "def ok():\n    return 1\n",
+        &offline_repo.path().join("src/app.ts"),
+        "export const ok = 1;\n",
     );
-    commit_all(offline_repo.path(), "initial offline python repo");
+    commit_all(offline_repo.path(), "initial offline ts repo");
 
     let out = match Command::new(BIN)
         .current_dir(offline_repo.path())

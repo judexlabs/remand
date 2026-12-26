@@ -134,14 +134,9 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
 
     write_lines(dir.path(), "src/a.ts", 12);
     write_lines(dir.path(), "src/b.rs", 510);
-    write_lines(dir.path(), "src/c.py", 8);
-    write_lines(dir.path(), "src/d.go", 9);
 
     write_lines(dir.path(), "src/a.test.ts", 600);
     write_lines(dir.path(), "src/a.spec.js", 600);
-    write_lines(dir.path(), "src/d_test.go", 600);
-    write_lines(dir.path(), "src/test_c.py", 600);
-    write_lines(dir.path(), "src/c_test.py", 600);
     write_lines(dir.path(), "tests/integration.rs", 600);
     write_lines(dir.path(), "crates/app/tests/smoke.rs", 600);
 
@@ -162,7 +157,7 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
         .unwrap_or_else(|err| panic!("write notes.md: {err}"));
 
     let mut cfg = RemandConfig::default();
-    cfg.guards.max_files_per_dir = 3;
+    cfg.guards.max_files_per_dir = 1;
 
     let report = evaluate_entropy_and_ratchets(dir.path(), &cfg, &BTreeMap::new())
         .unwrap_or_else(|err| panic!("evaluate: {err}"));
@@ -175,12 +170,7 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
         .collect();
     assert_eq!(
         line_metrics,
-        BTreeMap::from([
-            ("src/a.ts", 12),
-            ("src/b.rs", 510),
-            ("src/c.py", 8),
-            ("src/d.go", 9),
-        ])
+        BTreeMap::from([("src/a.ts", 12), ("src/b.rs", 510)])
     );
 
     let dir_metrics: BTreeMap<&str, usize> = report
@@ -189,7 +179,7 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
         .filter(|m| m.table == "max_files_per_dir")
         .map(|m| (m.key.as_str(), m.current))
         .collect();
-    assert_eq!(dir_metrics, BTreeMap::from([("src", 4)]));
+    assert_eq!(dir_metrics, BTreeMap::from([("src", 2)]));
 
     let ent_001: Vec<_> = report
         .diagnostics
@@ -211,12 +201,12 @@ fn entropy_counts_source_lines_and_dir_files_excluding_tests_and_gitignored() {
         .unwrap_or_else(|err| panic!("snapshot: {err}"));
     let mut snapped_cfg = parse_config(&snapped, Path::new(CONFIG_FILE_NAME))
         .unwrap_or_else(|err| panic!("parse snapshot: {err}"));
-    snapped_cfg.guards.max_files_per_dir = 3;
+    snapped_cfg.guards.max_files_per_dir = 1;
     assert_eq!(
         snapped_cfg.ratchet.max_file_lines.get("src/b.rs"),
         Some(&510)
     );
-    assert_eq!(snapped_cfg.ratchet.max_files_per_dir.get("src"), Some(&4));
+    assert_eq!(snapped_cfg.ratchet.max_files_per_dir.get("src"), Some(&2));
     assert!(!snapped_cfg.ratchet.max_file_lines.contains_key("src/a.ts"));
 
     let after_snap = evaluate_entropy_and_ratchets(dir.path(), &snapped_cfg, &BTreeMap::new())

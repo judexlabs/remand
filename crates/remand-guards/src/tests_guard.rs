@@ -16,9 +16,7 @@ use crate::ast_util::{
 };
 use crate::language::{GuardLang, is_generated_file, normalize_rel_path};
 use crate::parser;
-use crate::tests_guard_go::{check_go_test_file, count_go_tests};
 use crate::tests_guard_js::{check_js_test_file, count_js_tests};
-use crate::tests_guard_py::{check_python_test_file, count_python_tests};
 use crate::tests_guard_rust::{check_rust_test_file, count_rust_tests};
 use crate::waivers::detect_comment_suppression;
 
@@ -54,12 +52,6 @@ pub(crate) fn check_file_tests(root: Node<'_>, ctx: &TestCheckContext<'_>) -> Ve
         GuardLang::Rust => {
             check_rust_test_file(root, ctx, &mut diagnostics);
         }
-        GuardLang::Python => {
-            check_python_test_file(root, ctx, &mut diagnostics);
-        }
-        GuardLang::Go => {
-            check_go_test_file(root, ctx, &mut diagnostics);
-        }
     }
     diagnostics
 }
@@ -68,8 +60,6 @@ pub(crate) fn check_file_tests(root: Node<'_>, ctx: &TestCheckContext<'_>) -> Ve
 enum LangFamily {
     JsTs,
     Rust,
-    Python,
-    Go,
 }
 
 impl LangFamily {
@@ -77,8 +67,6 @@ impl LangFamily {
         match lang {
             GuardLang::TypeScript | GuardLang::Tsx | GuardLang::JavaScript => Self::JsTs,
             GuardLang::Rust => Self::Rust,
-            GuardLang::Python => Self::Python,
-            GuardLang::Go => Self::Go,
         }
     }
 
@@ -86,8 +74,6 @@ impl LangFamily {
         match self {
             Self::JsTs => "js/ts",
             Self::Rust => "rust",
-            Self::Python => "python",
-            Self::Go => "go",
         }
     }
 }
@@ -306,8 +292,6 @@ fn count_file_tests(root: Node<'_>, source: &str, lang: GuardLang, is_test: bool
             count_js_tests(root, source)
         }
         GuardLang::Rust => count_rust_tests(root, source, is_test),
-        GuardLang::Python => count_python_tests(root, source),
-        GuardLang::Go => count_go_tests(root, source),
     }
 }
 

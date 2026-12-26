@@ -7,7 +7,6 @@ use crate::ast_util::{
     first_non_comment_named_child, is_in_rust_cfg_test, is_rule_suppressed, make_diag, node_text,
     node_touches_added_line, unwrap_rust_parens, walk_tree,
 };
-use crate::errors_py_go::{check_go_node, check_python_node};
 use crate::language::GuardLang;
 
 pub(crate) struct ErrorCheckOutput {
@@ -36,7 +35,6 @@ pub(crate) fn check_errors_and_ratchets(
     };
     let suppress_int_001 = is_rule_suppressed("RMD-INT-001", ctx.lang, ctx.suppress_ts_rules);
     let suppress_int_002 = is_rule_suppressed("RMD-INT-002", ctx.lang, ctx.suppress_ts_rules);
-    let is_pyi = ctx.file.ends_with(".pyi");
 
     walk_tree(root, |node| match ctx.lang {
         GuardLang::TypeScript | GuardLang::Tsx | GuardLang::JavaScript => {
@@ -51,16 +49,6 @@ pub(crate) fn check_errors_and_ratchets(
                 ctx.added_lines,
                 &mut out,
             );
-        }
-        GuardLang::Python => {
-            if ctx.in_diff && node_touches_added_line(node, ctx.added_lines) {
-                check_python_node(node, ctx.source, ctx.file, is_pyi, &mut out.diagnostics);
-            }
-        }
-        GuardLang::Go => {
-            if ctx.in_diff && node_touches_added_line(node, ctx.added_lines) {
-                check_go_node(node, ctx.source, ctx.file, &mut out.diagnostics);
-            }
         }
     });
 

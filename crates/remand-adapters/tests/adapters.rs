@@ -1,14 +1,14 @@
 mod common;
-#[path = "adapters_suite/rust_go_errors.rs"]
-mod rust_go_errors;
+#[path = "adapters_suite/rust_errors.rs"]
+mod rust_errors;
 
 use std::path::Path;
 
 use common::{FakeRunner, FakeToolProvisioner, ok_out, write_file};
 use remand_adapters::tools::ToolId;
 use remand_adapters::{
-    AdapterRunOptions, CommandOutput, DetectedStack, LanguageAdapter, PythonAdapter, TsAdapter,
-    detect_stacks, parse_oxlint_json, parse_ruff_json,
+    AdapterRunOptions, CommandOutput, DetectedStack, LanguageAdapter, TsAdapter, detect_stacks,
+    parse_oxlint_json,
 };
 use remand_core::catalog::{AgentAction, Domain};
 use remand_core::config::{RemandConfig, Toggle};
@@ -380,84 +380,4 @@ fn ts_adapter_oxfmt_targets_js_ts_only_unless_fmt_web_assets_and_respects_fmt_fa
     );
     assert!(skipped.runner().recorded_calls().is_empty());
     assert!(skipped.tools().recorded_requests().is_empty());
-}
-
-#[test]
-fn python_adapter_parses_ruff_json_and_uses_ephemeral_config() {
-    let tmp = match tempfile::tempdir() {
-        Ok(dir) => dir,
-        Err(err) => panic!("tempdir failed: {err}"),
-    };
-    let root = tmp.path();
-    let cache_root = root.join(".fake-tools");
-    write_file(root, "pyproject.toml", "[project]\nname = \"svc\"\n");
-    write_file(root, "ruff.toml", "line-length = 120\n");
-
-    let ruff_json = r#"[
-        {
-            "code": "S101",
-            "message": "Use of `assert` detected",
-            "filename": "src/svc/main.py",
-            "location": { "row": 5, "column": 1 },
-            "end_location": { "row": 5, "column": 15 },
-            "fix": { "message": "Replace assert with explicit check" }
-        }
-    ]"#;
-    let diags = match parse_ruff_json(ruff_json, root, ".") {
-        Ok(list) => list,
-        Err(err) => panic!("expected valid ruff json: {err}"),
-    };
-    assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].rule_id, "S101");
-    assert_eq!(diags[0].file, "src/svc/main.py");
-    assert_eq!(diags[0].end_line, Some(5));
-    assert_eq!(diags[0].end_col, Some(15));
-
-    let stack = DetectedStack {
-        language: "python".to_owned(),
-        root: root.to_path_buf(),
-        scope: ".".to_owned(),
-    };
-    let expected_ruff = cache_root
-        .join("binary")
-        .join("ruff")
-        .join("slot")
-        .join("ruff");
-
-    let adapter = PythonAdapter::with_runner_and_tools(
-        FakeRunner::new(&[], vec![ok_out("[]"), ok_out("")]),
-        FakeToolProvisioner::with_defaults(&cache_root),
-    );
-    let mut fix_opts = opts(root);
-    fix_opts.fix = true;
-    let out = adapter.lint(&stack, &RemandConfig::default(), &fix_opts);
-    assert!(out.diagnostics.is_empty());
-    let fmt_diags = adapter.fmt(&stack, &RemandConfig::default(), true, &opts(root));
-    assert!(fmt_diags.is_empty());
-
-    let calls = adapter.runner().recorded_calls();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0].program, expected_ruff);
-    assert_eq!(calls[0].args[0], "check");
-    assert_eq!(calls[0].args[1], "--config");
-    assert!(calls[0].args[2].ends_with("-ruff.toml"));
-    assert!(calls[0].args.contains(&"--isolated".to_owned()));
-    assert!(calls[0].args.contains(&"--fix".to_owned()));
-    assert_eq!(calls[1].args[0], "format");
-    assert_eq!(calls[1].args[1], "--config");
-    assert!(calls[1].args.contains(&"--isolated".to_owned()));
-    assert!(calls[1].args.contains(&"--check".to_owned()));
-
-    let mut no_fmt_cfg = RemandConfig::default();
-    no_fmt_cfg.languages.python.fmt = false;
-    let no_fmt = PythonAdapter::with_runner_and_tools(
-        FakeRunner::new(&[], vec![]),
-        FakeToolProvisioner::with_defaults(&cache_root),
-    );
-    assert!(
-        no_fmt
-            .fmt(&stack, &no_fmt_cfg, false, &opts(root))
-            .is_empty()
-    );
-    assert!(no_fmt.runner().recorded_calls().is_empty());
 }

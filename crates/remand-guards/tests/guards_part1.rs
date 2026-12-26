@@ -61,7 +61,7 @@ fn default_opts(mode: Mode) -> GuardRunOptions {
 }
 
 #[test]
-fn waivers_blocks_new_suppressions_across_4_languages_in_agent_mode_even_with_waiver_comment() {
+fn waivers_blocks_new_suppressions_across_ts_and_rust_in_agent_mode_even_with_waiver_comment() {
     let dir = match tempfile::tempdir() {
         Ok(d) => d,
         Err(err) => panic!("tempdir failed: {err}"),
@@ -89,35 +89,12 @@ pub fn g() -> &'static str {
     \"#[allow(warnings)]\"
 }
 ";
-    let py_src = "\
-import os  # noqa: F401
-x: int = 'bad'  # type: ignore[assignment]
-# WAIVER(ticket-3): temporary shim
-y = 1  # noqa
-msg = '# type: ignore # noqa'
-";
-    let go_src = "\
-package demo
-
-//nolint:errcheck
-func A() {}
-
-// WAIVER(ticket-4): legacy interface
-// nolint
-func B() {}
-
-func C() string {
-    return \"//nolint\"
-}
-";
 
     let diff = make_diff(
         dir.path(),
         vec![
             added_file("src/a.ts", ts_src),
             added_file("src/a.rs", rs_src),
-            added_file("src/a.py", py_src),
-            added_file("src/a.go", go_src),
         ],
     );
 
@@ -132,8 +109,6 @@ func C() string {
 
     assert_eq!(rule_count(&agent_out, "RMD-WVR-001", "src/a.ts"), 4);
     assert_eq!(rule_count(&agent_out, "RMD-WVR-001", "src/a.rs"), 3);
-    assert_eq!(rule_count(&agent_out, "RMD-WVR-001", "src/a.py"), 4);
-    assert_eq!(rule_count(&agent_out, "RMD-WVR-001", "src/a.go"), 3);
     for diag in agent_out
         .diagnostics
         .iter()
@@ -152,14 +127,6 @@ func C() string {
             added_file(
                 "src/ok.rs",
                 "// WAIVER(ticket-11): ffi contract\n#[allow(clippy::unwrap_used)]\npub fn ok() {}\n",
-            ),
-            added_file(
-                "src/ok.py",
-                "import os  # noqa: F401  # WAIVER(ticket-12): re-export\n",
-            ),
-            added_file(
-                "src/ok.go",
-                "package demo\n\n//nolint:errcheck // WAIVER(ticket-13): best effort close\nfunc Ok() {}\n",
             ),
             added_file(
                 "src/empty.ts",
@@ -184,16 +151,6 @@ func C() string {
         );
         assert_eq!(
             rule_count(&out, "RMD-WVR-001", "src/ok.rs"),
-            0,
-            "mode={mode}"
-        );
-        assert_eq!(
-            rule_count(&out, "RMD-WVR-001", "src/ok.py"),
-            0,
-            "mode={mode}"
-        );
-        assert_eq!(
-            rule_count(&out, "RMD-WVR-001", "src/ok.go"),
             0,
             "mode={mode}"
         );
@@ -238,14 +195,6 @@ fn inline_and_colocated_waivers_do_not_authorize_next_line_suppressions() {
         dir.path(),
         vec![
             added_file(
-                "src/bleed.py",
-                "import os  # noqa: F401  # WAIVER(t): re-export\ny = 1  # noqa\n",
-            ),
-            added_file(
-                "src/bleed.go",
-                "package demo\n\n//nolint:errcheck // WAIVER(t): best effort close\n//nolint:govet\nfunc A() {}\n",
-            ),
-            added_file(
                 "src/bleed.ts",
                 "// oxlint-disable-next-line no-console // WAIVER(t): debug\n// eslint-disable-next-line no-unused-vars\nexport const x = 1;\n",
             ),
@@ -262,16 +211,6 @@ fn inline_and_colocated_waivers_do_not_authorize_next_line_suppressions() {
             Err(err) => panic!("run_guards ({mode}) failed: {err}"),
         };
         assert_eq!(
-            rule_count(&out, "RMD-WVR-001", "src/bleed.py"),
-            1,
-            "mode={mode}"
-        );
-        assert_eq!(
-            rule_count(&out, "RMD-WVR-001", "src/bleed.go"),
-            1,
-            "mode={mode}"
-        );
-        assert_eq!(
             rule_count(&out, "RMD-WVR-001", "src/bleed.ts"),
             1,
             "mode={mode}"
@@ -285,7 +224,7 @@ fn inline_and_colocated_waivers_do_not_authorize_next_line_suppressions() {
 }
 
 #[test]
-fn silent_errors_and_prod_panics_across_4_languages() {
+fn silent_errors_and_prod_panics_across_ts_and_rust() {
     let dir = match tempfile::tempdir() {
         Ok(d) => d,
         Err(err) => panic!("tempdir failed: {err}"),
@@ -335,44 +274,6 @@ fn test_helper(v: Option<i32>) -> i32 {
     v.unwrap()
 }
 ";
-    let py_src = "\
-def a() -> int:
-    try:
-        return 1
-    except:
-        return 0
-
-def b() -> None:
-    try:
-        pass
-    except Exception:
-        pass
-
-def c() -> None:
-    raise NotImplementedError('later')
-
-def d() -> None:
-    ...
-";
-    let pyi_src = "\
-def stub(x: int) -> int: ...
-";
-    let go_src = "\
-package demo
-
-func Run(f func() error) {
-    err := f()
-    _ = err
-}
-";
-    let go_test = "\
-package demo
-
-func TestRun(f func() error) {
-    err := f()
-    _ = err
-}
-";
 
     let diff = make_diff(
         dir.path(),
@@ -387,10 +288,6 @@ func TestRun(f func() error) {
                 ],
                 &[],
             ),
-            added_file("src/err.py", py_src),
-            added_file("src/stub.pyi", pyi_src),
-            added_file("src/err.go", go_src),
-            added_file("src/err_test.go", go_test),
         ],
     );
 
@@ -403,11 +300,6 @@ func TestRun(f func() error) {
     assert_eq!(rule_count(&out, "RMD-INT-002", "src/err.ts"), 2);
     assert_eq!(rule_count(&out, "RMD-INT-001", "src/err.rs"), 1);
     assert_eq!(rule_count(&out, "RMD-INT-002", "src/err.rs"), 3);
-    assert_eq!(rule_count(&out, "RMD-INT-001", "src/err.py"), 2);
-    assert_eq!(rule_count(&out, "RMD-INT-002", "src/err.py"), 2);
-    assert_eq!(rule_count(&out, "RMD-INT-002", "src/stub.pyi"), 0);
-    assert_eq!(rule_count(&out, "RMD-INT-001", "src/err.go"), 1);
-    assert_eq!(rule_count(&out, "RMD-INT-001", "src/err_test.go"), 0);
 
     assert_eq!(
         out.ratchet_counts
@@ -441,9 +333,6 @@ func TestRun(f func() error) {
     );
     assert_eq!(rule_count(&sup_out, "RMD-INT-001", "src/err.rs"), 1);
     assert_eq!(rule_count(&sup_out, "RMD-INT-002", "src/err.rs"), 3);
-    assert_eq!(rule_count(&sup_out, "RMD-INT-001", "src/err.py"), 2);
-    assert_eq!(rule_count(&sup_out, "RMD-INT-002", "src/err.py"), 2);
-    assert_eq!(rule_count(&sup_out, "RMD-INT-001", "src/err.go"), 1);
 }
 
 #[test]

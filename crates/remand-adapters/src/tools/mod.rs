@@ -19,8 +19,8 @@ pub use binary::{BinaryFetcher, UreqBinaryFetcher, verify_sha256_hex};
 pub(crate) use npm::find_npm_bin_rel_for;
 pub use npm::{MIN_NODE_VERSION, resolve_npm_client};
 pub use registry::{
-    DEFAULT_GOLANGCI_LINT_VERSION, DEFAULT_OXFMT_VERSION, DEFAULT_OXLINT_VERSION,
-    DEFAULT_REMAND_LINT_VERSION, DEFAULT_RUFF_VERSION, DEFAULT_TSGOLINT_VERSION,
+    DEFAULT_OXFMT_VERSION, DEFAULT_OXLINT_VERSION, DEFAULT_REMAND_LINT_VERSION,
+    DEFAULT_TSGOLINT_VERSION,
 };
 pub use slot::resolve_cache_root;
 #[cfg(test)]
@@ -38,10 +38,7 @@ use slot::{
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ToolId {
     Oxc { type_aware: bool },
-    Ruff,
-    GolangciLint,
     Cargo,
-    Gofmt,
     Custom(String),
 }
 
@@ -49,10 +46,7 @@ impl ToolId {
     pub fn id_str(&self) -> String {
         match self {
             Self::Oxc { .. } => "oxc".to_owned(),
-            Self::Ruff => "ruff".to_owned(),
-            Self::GolangciLint => "golangci-lint".to_owned(),
             Self::Cargo => "cargo".to_owned(),
-            Self::Gofmt => "gofmt".to_owned(),
             Self::Custom(name) => name.clone(),
         }
     }

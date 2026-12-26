@@ -197,7 +197,7 @@ fn is_source_file(rel_path: &str, extra_extensions: &[String]) -> bool {
     let lower = ext.to_ascii_lowercase();
     matches!(
         lower.as_str(),
-        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "rs" | "py" | "pyi" | "go"
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" | "rs"
     ) || extra_extensions.iter().any(|e| e == &lower)
 }
 
@@ -211,11 +211,7 @@ fn is_test_file(rel_path: &str) -> bool {
             return true;
         }
     }
-    file_name.contains(".test.")
-        || file_name.contains(".spec.")
-        || file_name.ends_with("_test.go")
-        || (file_name.starts_with("test_") && file_name.ends_with(".py"))
-        || file_name.ends_with("_test.py")
+    file_name.contains(".test.") || file_name.contains(".spec.")
 }
 
 fn is_generated_file(rel_path: &str, content: &str) -> bool {

@@ -81,41 +81,11 @@ pub fn inc(x: i32) -> i32 {
     x.saturating_add(1)
 }
 ";
-    let py_src = "\
-#!/usr/bin/env python3
-\"\"\"Module docstring.\"\"\"
-def inc(x: int) -> int:
-    \"\"\"Function docstring.\"\"\"
-    # WHY: keep integer return type
-    # increment counter
-    return x + 1
-";
-    let go_src = "\
-// Package demo provides helpers.
-package demo
-
-//go:build linux
-
-// Inc increments x.
-func Inc(x int) int {
-    // WHY: preserve wrapping semantics
-    // increment counter
-    return x + 1
-}
-
-// helper does internal work
-func helper(x int) int {
-    return x
-}
-";
-
     let diff = make_diff(
         dir.path(),
         vec![
             added_file("src/cmt.ts", ts_src),
             added_file("src/cmt.rs", rs_src),
-            added_file("src/cmt.py", py_src),
-            added_file("src/cmt.go", go_src),
         ],
     );
 
@@ -135,18 +105,6 @@ func helper(x int) int {
         1,
         "{:?}",
         rules_for_file(&out, "src/cmt.rs")
-    );
-    assert_eq!(
-        rule_count(&out, "RMD-CMT-001", "src/cmt.py"),
-        1,
-        "{:?}",
-        rules_for_file(&out, "src/cmt.py")
-    );
-    assert_eq!(
-        rule_count(&out, "RMD-CMT-001", "src/cmt.go"),
-        2,
-        "{:?}",
-        rules_for_file(&out, "src/cmt.go")
     );
 
     let mut off_cfg = RemandConfig::default();
@@ -183,11 +141,8 @@ fn language_detection_test_paths_and_ignore_globs() {
         GuardLang::from_path(Path::new("a.rs")),
         Some(GuardLang::Rust)
     );
-    assert_eq!(
-        GuardLang::from_path(Path::new("a.py")),
-        Some(GuardLang::Python)
-    );
-    assert_eq!(GuardLang::from_path(Path::new("a.go")), Some(GuardLang::Go));
+    assert_eq!(GuardLang::from_path(Path::new("a.py")), None);
+    assert_eq!(GuardLang::from_path(Path::new("a.go")), None);
     assert_eq!(GuardLang::from_path(Path::new("README.md")), None);
 
     assert!(GuardLang::is_test_path(
@@ -198,11 +153,6 @@ fn language_detection_test_paths_and_ignore_globs() {
         "tests/integration.rs",
         GuardLang::Rust
     ));
-    assert!(GuardLang::is_test_path(
-        "src/test_foo.py",
-        GuardLang::Python
-    ));
-    assert!(GuardLang::is_test_path("pkg/foo_test.go", GuardLang::Go));
     assert!(!GuardLang::is_test_path("src/main.rs", GuardLang::Rust));
 
     let dir = match tempfile::tempdir() {

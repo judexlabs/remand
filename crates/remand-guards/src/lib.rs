@@ -3,14 +3,11 @@
 mod ast_util;
 mod comments;
 mod errors;
-mod errors_py_go;
 pub mod language;
 mod parser;
 mod tests_guard;
-mod tests_guard_go;
 mod tests_guard_js;
 mod tests_guard_js_expr;
-mod tests_guard_py;
 mod tests_guard_rust;
 mod tests_guard_rust_tokens;
 mod waivers;

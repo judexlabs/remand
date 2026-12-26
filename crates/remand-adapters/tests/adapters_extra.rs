@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use common::{FakeRunner, FakeToolProvisioner, ok_out, write_file};
 use remand_adapters::tools::{ToolError, ToolId};
 use remand_adapters::{
-    AdapterRunOptions, CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, RustAdapter,
-    TsAdapter, detect_stacks, run_adapters_check,
+    AdapterRunOptions, DetectedStack, LanguageAdapter, RustAdapter, TsAdapter, detect_stacks,
+    run_adapters_check,
 };
 use remand_core::catalog::AgentAction;
 use remand_core::config::{RemandConfig, Toggle};
@@ -22,7 +22,7 @@ fn opts(repo_root: &Path) -> AdapterRunOptions<'_> {
 }
 
 #[test]
-fn go_vet_fallback_quiet_missing_tool_and_zero_exit_malformed_json_guard() {
+fn zero_exit_malformed_json_guard_and_toggle_override() {
     let tmp = match tempfile::tempdir() {
         Ok(dir) => dir,
         Err(err) => panic!("tempdir failed: {err}"),
@@ -31,7 +31,6 @@ fn go_vet_fallback_quiet_missing_tool_and_zero_exit_malformed_json_guard() {
     let cache_root = root.join(".fake-tools");
     write_file(root, "package.json", r#"{"name":"plain"}"#);
     write_file(root, "src/index.ts", "export const x = 1;\n");
-    write_file(root, "main.go", "package main\n");
 
     let ts_stack = DetectedStack {
         language: "ts".to_owned(),
@@ -45,83 +44,35 @@ fn go_vet_fallback_quiet_missing_tool_and_zero_exit_malformed_json_guard() {
     let bad_out = bad_ts.lint(&ts_stack, &RemandConfig::default(), &opts(root));
     assert_eq!(bad_out.diagnostics.len(), 1);
     assert_eq!(bad_out.diagnostics[0].action, AgentAction::Fix);
-
-    let go_stack = DetectedStack {
-        language: "go".to_owned(),
-        root: root.to_path_buf(),
-        scope: ".".to_owned(),
-    };
-    let mut cfg = RemandConfig::default();
-    cfg.languages.go.allow_go_vet_fallback = true;
-    let go_adapter = GoAdapter::with_runner_and_tools(
-        FakeRunner::new(
-            &["go"],
-            vec![Ok(CommandOutput {
-                status: 1,
-                stdout: String::new(),
-                stderr: "# example.com/app\nmain.go:10:2: printf format mismatch\n".to_owned(),
-            })],
-        ),
-        FakeToolProvisioner::with_defaults(&cache_root).with_override("golangci-lint", || {
-            Err(ToolError::OfflineOrDisabled {
-                tool: "golangci-lint".to_owned(),
-                detail: "offline".to_owned(),
-            })
-        }),
-    );
-    let go_out = go_adapter.lint(&go_stack, &cfg, &opts(root));
     assert_eq!(
-        go_adapter.tools().recorded_requests(),
-        vec![(ToolId::GolangciLint, false)]
-    );
-    assert_eq!(go_out.diagnostics.len(), 1);
-    assert_eq!(go_out.diagnostics[0].rule_id, "go-vet");
-    assert_eq!(go_out.diagnostics[0].file, "main.go");
-    assert_eq!(go_out.diagnostics[0].line, 10);
-
-    // Checksum failure must NOT fall back to go vet even when allow_go_vet_fallback = true.
-    let tampered_go = GoAdapter::with_runner_and_tools(
-        FakeRunner::new(&["go"], vec![]),
-        FakeToolProvisioner::with_defaults(&cache_root).with_override("golangci-lint", || {
-            Err(ToolError::ChecksumMismatch {
-                tool: "golangci-lint".to_owned(),
-                expected: "aaa".to_owned(),
-                actual: "bbb".to_owned(),
-            })
-        }),
-    );
-    let tampered_out = tampered_go.lint(&go_stack, &cfg, &opts(root));
-    assert_eq!(tampered_out.diagnostics.len(), 1);
-    assert_ne!(tampered_out.diagnostics[0].rule_id, "go-vet");
-    assert_eq!(
-        tampered_out.diagnostics[0].action,
-        AgentAction::EscalateToHuman
+        bad_ts.tools().recorded_requests(),
+        vec![(ToolId::Oxc { type_aware: false }, false)]
     );
 
     let mut quiet_cfg = RemandConfig::default();
     quiet_cfg.gate.fail_on_missing_tool = false;
-    let missing_go = GoAdapter::with_runner_and_tools(
+    let missing_ts = TsAdapter::with_runner_and_tools(
         FakeRunner::new(&[], vec![]),
-        FakeToolProvisioner::with_defaults(&cache_root).with_override("golangci-lint", || {
+        FakeToolProvisioner::with_defaults(&cache_root).with_override("oxc", || {
             Err(ToolError::OfflineOrDisabled {
-                tool: "golangci-lint".to_owned(),
+                tool: "oxc".to_owned(),
                 detail: "offline".to_owned(),
             })
         }),
     );
     assert!(
-        missing_go
-            .lint(&go_stack, &quiet_cfg, &opts(root))
+        missing_ts
+            .lint(&ts_stack, &quiet_cfg, &opts(root))
             .diagnostics
             .is_empty()
     );
 
     let mut toggle_cfg = RemandConfig::default();
     toggle_cfg.languages.ts.enabled = Toggle::Disabled;
-    toggle_cfg.languages.go.enabled = Toggle::Enabled;
+    toggle_cfg.languages.rust.enabled = Toggle::Enabled;
     let toggled = detect_stacks(root, &toggle_cfg);
     assert_eq!(toggled.len(), 1);
-    assert_eq!(toggled[0].language, "go");
+    assert_eq!(toggled[0].language, "rust");
 }
 
 #[test]

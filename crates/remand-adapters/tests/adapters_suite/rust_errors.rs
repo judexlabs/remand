@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use remand_adapters::tools::{ToolError, ToolId};
 use remand_adapters::{
-    CommandOutput, DetectedStack, GoAdapter, LanguageAdapter, RustAdapter, TsAdapter,
-    parse_clippy_json, parse_golangci_lint_json, required_tools_for_stacks,
+    CommandOutput, DetectedStack, LanguageAdapter, RustAdapter, TsAdapter, parse_clippy_json,
+    required_tools_for_stacks,
 };
 use remand_core::catalog::{AgentAction, Domain};
 use remand_core::config::RemandConfig;
@@ -108,71 +108,6 @@ fn rust_adapter_clippy_never_passes_fix_and_fmt_falls_back_to_rustfmt_on_ignored
 }
 
 #[test]
-fn go_adapter_uses_managed_golangci_v2_no_config_fix_and_chunked_ignore_safe_gofmt() {
-    let tmp = match tempfile::tempdir() {
-        Ok(dir) => dir,
-        Err(err) => panic!("tempdir failed: {err}"),
-    };
-    let root = tmp.path();
-    let cache_root = root.join(".fake-tools");
-    write_file(root, "go.mod", "module example.com/app\n");
-    write_file(root, "pkg/a.go", "package pkg\n");
-    write_file(root, "pkg/b.go", "package pkg\n");
-    write_file(root, "fixtures/skip.go", "package fixtures\n");
-
-    let v2_json = r#"{
-        "issues": [
-            {
-                "from_linter": "govet",
-                "text": "unreachable code",
-                "pos": { "filename": "pkg/a.go", "line": 8, "column": 2 }
-            }
-        ]
-    }"#;
-    let parsed = match parse_golangci_lint_json(v2_json, root, ".") {
-        Ok(list) => list,
-        Err(err) => panic!("expected valid golangci v2 json: {err}"),
-    };
-    assert_eq!(parsed.len(), 1);
-    assert_eq!(parsed[0].rule_id, "govet");
-
-    let stack = DetectedStack {
-        language: "go".to_owned(),
-        root: root.to_path_buf(),
-        scope: ".".to_owned(),
-    };
-    let expected_golangci = cache_root
-        .join("binary")
-        .join("golangci-lint")
-        .join("slot")
-        .join("golangci-lint");
-    let adapter = GoAdapter::with_runner_and_tools(
-        FakeRunner::new(
-            &["gofmt"],
-            vec![ok_out(r#"{"issues":[]}"#), ok_out(""), ok_out("")],
-        ),
-        FakeToolProvisioner::with_defaults(&cache_root),
-    );
-    let mut fix_opts = opts(root);
-    fix_opts.fix = true;
-    let _ = adapter.lint(&stack, &RemandConfig::default(), &fix_opts);
-    let _ = adapter.fmt(&stack, &RemandConfig::default(), true, &opts(root));
-    let _ = adapter.fmt(&stack, &RemandConfig::default(), false, &opts(root));
-
-    let calls = adapter.runner().recorded_calls();
-    assert_eq!(calls.len(), 3);
-    assert_eq!(calls[0].program, expected_golangci);
-    assert_eq!(
-        calls[0].args,
-        vec!["run", "--no-config", "--output.json.path=stdout", "--fix"]
-    );
-    assert_eq!(calls[1].program, PathBuf::from("gofmt"));
-    assert_eq!(calls[1].args, vec!["-l", "pkg/a.go", "pkg/b.go"]);
-    assert_eq!(calls[2].program, PathBuf::from("gofmt"));
-    assert_eq!(calls[2].args, vec!["-w", "pkg/a.go", "pkg/b.go"]);
-}
-
-#[test]
 fn tool_errors_map_offline_and_missing_runtime_to_rmd_env_001_and_integrity_fail_closed() {
     let tmp = match tempfile::tempdir() {
         Ok(dir) => dir,
@@ -260,7 +195,7 @@ fn tool_errors_map_offline_and_missing_runtime_to_rmd_env_001_and_integrity_fail
 }
 
 #[test]
-fn required_tools_for_stacks_deduplicates_and_tracks_type_aware_and_go_fmt() {
+fn required_tools_for_stacks_deduplicates_and_tracks_type_aware() {
     let tmp = match tempfile::tempdir() {
         Ok(dir) => dir,
         Err(err) => panic!("tempdir failed: {err}"),
@@ -288,33 +223,9 @@ fn required_tools_for_stacks_deduplicates_and_tracks_type_aware_and_go_fmt() {
             root: root.to_path_buf(),
             scope: ".".to_owned(),
         },
-        DetectedStack {
-            language: "python".to_owned(),
-            root: root.to_path_buf(),
-            scope: ".".to_owned(),
-        },
-        DetectedStack {
-            language: "go".to_owned(),
-            root: root.to_path_buf(),
-            scope: ".".to_owned(),
-        },
     ];
     let tools = required_tools_for_stacks(&stacks, &RemandConfig::default(), root);
-    assert_eq!(
-        tools,
-        vec![
-            ToolId::Oxc { type_aware: true },
-            ToolId::Cargo,
-            ToolId::Ruff,
-            ToolId::GolangciLint,
-            ToolId::Gofmt,
-        ]
-    );
-
-    let mut no_go_fmt = RemandConfig::default();
-    no_go_fmt.languages.go.fmt = false;
-    let tools_no_gofmt = required_tools_for_stacks(&stacks, &no_go_fmt, root);
-    assert!(!tools_no_gofmt.contains(&ToolId::Gofmt));
+    assert_eq!(tools, vec![ToolId::Oxc { type_aware: true }, ToolId::Cargo]);
 }
 
 #[test]

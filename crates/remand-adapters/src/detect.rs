@@ -105,7 +105,7 @@ pub fn detect_stacks(repo_root: &Path, config: &RemandConfig) -> Vec<DetectedSta
     }
 
     let mut stacks = Vec::new();
-    for lang in ["go", "python", "rust", "ts"] {
+    for lang in ["rust", "ts"] {
         let toggle = builtin_toggle(config, lang);
         if toggle == Toggle::Disabled {
             continue;
@@ -193,8 +193,6 @@ fn builtin_toggle(config: &RemandConfig, lang: &str) -> Toggle {
     match lang {
         "ts" => config.languages.ts.enabled,
         "rust" => config.languages.rust.enabled,
-        "python" => config.languages.python.enabled,
-        "go" => config.languages.go.enabled,
         _ => Toggle::Disabled,
     }
 }
@@ -233,15 +231,6 @@ fn manifest_languages(file_name: &str) -> Vec<&'static str> {
     }
     if file_name == "Cargo.toml" {
         langs.push("rust");
-    }
-    if matches!(
-        file_name,
-        "pyproject.toml" | "ruff.toml" | ".ruff.toml" | "requirements.txt" | "setup.py"
-    ) {
-        langs.push("python");
-    }
-    if file_name == "go.mod" {
-        langs.push("go");
     }
     langs
 }

@@ -154,32 +154,6 @@ pub fn write_ts_ephemeral_configs(
     })
 }
 
-pub fn write_python_ephemeral_config(
-    repo_root: &Path,
-    scope: &str,
-    config: &RemandConfig,
-) -> Result<PathBuf, AdapterError> {
-    let cache_dir = ensure_cache_dir(repo_root)?;
-    let slug = scope_slug(scope);
-    let ruff_config_path = cache_dir.join(format!("{slug}-ruff.toml"));
-    let py = &config.languages.python;
-
-    let mut out = String::new();
-    if let Some(line_length) = py.line_length {
-        out.push_str(&format!("line-length = {line_length}\n"));
-    }
-    out.push_str(&format!(
-        "exclude = {}\n\n",
-        toml_string_array(&config.ignore.paths)
-    ));
-    out.push_str("[lint]\n");
-    out.push_str(&format!("select = {}\n", toml_string_array(&py.select)));
-    out.push_str(&format!("ignore = {}\n", toml_string_array(&py.ignore)));
-
-    write_atomic(&ruff_config_path, &out)?;
-    Ok(ruff_config_path)
-}
-
 fn ensure_cache_dir(repo_root: &Path) -> Result<PathBuf, AdapterError> {
     let cache_dir = repo_root.join(".remand").join("cache");
     std::fs::create_dir_all(&cache_dir).map_err(|source| AdapterError::Io {
@@ -350,33 +324,6 @@ fn serialize_json_value<T: Serialize>(value: &T, context: &str) -> Result<Value,
         tool: "oxlint".to_owned(),
         message: format!("failed to serialize {context} to JSON: {err}"),
     })
-}
-
-fn toml_string_array(items: &[String]) -> String {
-    let encoded: Vec<String> = items.iter().map(|item| toml_basic_string(item)).collect();
-    format!("[{}]", encoded.join(", "))
-}
-
-fn toml_basic_string(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len() + 2);
-    out.push('"');
-    for ch in raw.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || c == '\u{7f}' => {
-                out.push_str(&format!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 #[cfg(test)]

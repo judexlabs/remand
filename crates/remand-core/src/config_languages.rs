@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ConfigError, Toggle, default_true};
 
-const BUILTIN_LANGUAGES: &[&str] = &["ts", "rust", "python", "go"];
+const BUILTIN_LANGUAGES: &[&str] = &["ts", "rust"];
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct LanguagesConfig {
@@ -12,10 +12,6 @@ pub struct LanguagesConfig {
     pub ts: TsLanguageConfig,
     #[serde(default)]
     pub rust: RustLanguageConfig,
-    #[serde(default)]
-    pub python: PythonLanguageConfig,
-    #[serde(default)]
-    pub go: GoLanguageConfig,
     #[serde(flatten)]
     pub custom: BTreeMap<String, CustomLanguageConfig>,
 }
@@ -120,54 +116,6 @@ impl Default for RustLanguageConfig {
         Self {
             enabled: Toggle::Auto,
             fmt: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PythonLanguageConfig {
-    #[serde(default)]
-    pub enabled: Toggle,
-    #[serde(default = "default_true")]
-    pub fmt: bool,
-    #[serde(default = "default_python_select")]
-    pub select: Vec<String>,
-    #[serde(default)]
-    pub ignore: Vec<String>,
-    #[serde(default)]
-    pub line_length: Option<usize>,
-}
-
-impl Default for PythonLanguageConfig {
-    fn default() -> Self {
-        Self {
-            enabled: Toggle::Auto,
-            fmt: true,
-            select: default_python_select(),
-            ignore: Vec::new(),
-            line_length: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GoLanguageConfig {
-    #[serde(default)]
-    pub enabled: Toggle,
-    #[serde(default = "default_true")]
-    pub fmt: bool,
-    #[serde(default)]
-    pub allow_go_vet_fallback: bool,
-}
-
-impl Default for GoLanguageConfig {
-    fn default() -> Self {
-        Self {
-            enabled: Toggle::Auto,
-            fmt: true,
-            allow_go_vet_fallback: false,
         }
     }
 }
@@ -482,11 +430,4 @@ fn default_tab_width() -> usize {
 
 fn default_trailing_comma() -> String {
     "all".to_owned()
-}
-
-fn default_python_select() -> Vec<String> {
-    ["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
 }

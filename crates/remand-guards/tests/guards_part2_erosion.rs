@@ -44,27 +44,6 @@ fn rmd_tst_002_buckets_per_language_family_against_cross_language_pooling() {
         fast_diff_only: true,
     };
 
-    let go_base = "\
-package demo
-
-import \"testing\"
-
-func TestMath(t *testing.T) {
-    if 1+1 != 2 {
-        t.Fatal(\"bad\")
-    }
-    if 2+2 != 4 {
-        t.Fatal(\"bad\")
-    }
-}
-";
-    let go_eroded = "\
-package demo
-
-import \"testing\"
-
-func TestMath(t *testing.T) {}
-";
     let rs_base = "\
 #[cfg(test)]
 mod tests {
@@ -84,8 +63,6 @@ mod tests {
     }
 }
 ";
-    let py_base = "def test_py():\n    assert 1 == 1\n    assert 2 == 2\n";
-    let py_eroded = "def test_py():\n    assert 1 == 1\n";
     let ts_added = "\
 test('padding', () => {
   expect(a).toBe(1);
@@ -102,15 +79,7 @@ test('padding', () => {
         base_ref: Some("HEAD".to_owned()),
         has_head: true,
         files: vec![
-            modified_file(
-                "pkg/math_test.go",
-                go_base,
-                go_eroded,
-                &[5],
-                &[5, 6, 7, 8, 9, 10, 11, 12],
-            ),
             modified_file("src/checks.rs", rs_base, rs_eroded, &[], &[6]),
-            modified_file("tests/test_py.py", py_base, py_eroded, &[], &[3]),
             added_file("tests/padding.test.ts", ts_added),
         ],
     };
@@ -124,10 +93,7 @@ test('padding', () => {
         .filter(|d| d.rule_id == "RMD-TST-002")
         .map(|d| d.file.as_str())
         .collect();
-    assert_eq!(flagged_files.len(), 3, "got {flagged_files:?}");
-    assert!(flagged_files.contains(&"pkg/math_test.go"));
-    assert!(flagged_files.contains(&"src/checks.rs"));
-    assert!(flagged_files.contains(&"tests/test_py.py"));
+    assert_eq!(flagged_files, vec!["src/checks.rs"]);
 
     let js_base = "test('moved', () => {\n  expect(a).toBe(1);\n});\n";
     let same_family_move = DiffSnapshot {
@@ -169,14 +135,14 @@ test('padding', () => {
         base_ref: Some("HEAD".to_owned()),
         has_head: true,
         files: vec![ChangedFile {
-            path: "tests/test_moved.py".to_owned(),
+            path: "tests/moved_test.rs".to_owned(),
             kind: FileChangeKind::Renamed {
                 from: "tests/moved.test.ts".to_owned(),
             },
             added_lines: (1..=3).collect(),
             removed_lines: BTreeSet::new(),
             base_content: Some(js_base.to_owned()),
-            current_content: Some("def test_moved():\n    assert a == 1\n".to_owned()),
+            current_content: Some("#[test]\nfn moved() { assert_eq!(a(), 1); }\n".to_owned()),
         }],
     };
     let rename_out = match run_guards(dir.path(), &RemandConfig::default(), &cross_rename, &opts) {

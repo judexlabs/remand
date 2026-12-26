@@ -393,8 +393,6 @@ fn is_full_trigger_config(language: &str, file_name: &str) -> bool {
                 || file_name == "tsconfig.json"
                 || (file_name.starts_with("tsconfig.") && file_name.ends_with(".json"))
         }
-        "python" => file_name == "pyproject.toml",
-        "go" => matches!(file_name, "go.mod" | "go.sum"),
         _ => false,
     }
 }
@@ -457,12 +455,5 @@ mod tests {
         assert!(!is_full_trigger_config("ts", ".oxlintrc.json"));
         assert!(!is_full_trigger_config("ts", "vite.config.ts"));
         assert!(!is_full_trigger_config("ts", "eslint.config.js"));
-        assert!(is_full_trigger_config("python", "pyproject.toml"));
-        assert!(!is_full_trigger_config("python", "ruff.toml"));
-        assert!(!is_full_trigger_config("python", ".ruff.toml"));
-        assert!(is_full_trigger_config("go", "go.mod"));
-        assert!(is_full_trigger_config("go", "go.sum"));
-        assert!(!is_full_trigger_config("go", ".golangci.yml"));
-        assert!(!is_full_trigger_config("go", ".golangci.yaml"));
     }
 }

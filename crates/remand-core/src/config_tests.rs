@@ -22,8 +22,6 @@ fn default_config_matches_spec_v2_values() {
             "remand.toml",
             "tsconfig*.json",
             "Cargo.toml",
-            "pyproject.toml",
-            "go.mod",
             ".github/workflows/*",
         ]
     );
@@ -51,17 +49,6 @@ fn default_config_matches_spec_v2_values() {
     assert!(cfg.languages.ts.overrides.is_empty());
     assert_eq!(cfg.languages.rust.enabled, Toggle::Auto);
     assert!(cfg.languages.rust.fmt);
-    assert_eq!(cfg.languages.python.enabled, Toggle::Auto);
-    assert!(cfg.languages.python.fmt);
-    assert_eq!(
-        cfg.languages.python.select,
-        vec!["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
-    );
-    assert!(cfg.languages.python.ignore.is_empty());
-    assert_eq!(cfg.languages.python.line_length, None);
-    assert_eq!(cfg.languages.go.enabled, Toggle::Auto);
-    assert!(cfg.languages.go.fmt);
-    assert!(!cfg.languages.go.allow_go_vet_fallback);
     assert!(cfg.languages.custom.is_empty());
 }
 
@@ -139,7 +126,6 @@ npm_client = "pnpm"
 
 [tools.versions]
 oxlint = "1.98.0"
-ruff = "0.14.0"
 
 [languages.ts]
 enabled = true
@@ -167,16 +153,6 @@ rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
 [languages.rust]
 enabled = "auto"
 fmt = false
-
-[languages.python]
-enabled = false
-select = ["E", "F"]
-ignore = ["E501"]
-line_length = 88
-
-[languages.go]
-enabled = true
-allow_go_vet_fallback = true
 
 [languages.sql]
 enabled = "auto"
@@ -244,10 +220,6 @@ check_format = "list_files"
     );
     assert_eq!(cfg.languages.rust.enabled, Toggle::Auto);
     assert!(!cfg.languages.rust.fmt);
-    assert_eq!(cfg.languages.python.enabled, Toggle::Disabled);
-    assert_eq!(cfg.languages.python.line_length, Some(88));
-    assert_eq!(cfg.languages.go.enabled, Toggle::Enabled);
-    assert!(cfg.languages.go.allow_go_vet_fallback);
 
     let sql = match cfg.languages.custom.get("sql") {
         Some(lang) => lang,
@@ -468,7 +440,6 @@ fn rejects_unknown_sections_fields_and_ratchet_tables() {
         "[gards]\nmax_file_lines = 800\n",
         "[evidence]\nrequire_receipt = true\n",
         "[languages.rust]\nenabled = \"maybe\"\n",
-        "[languages.go]\nallow_go_vet_fallbak = true\n",
         "[ratchet.skipped_tests]\n\"crates/app\" = 1\n",
         "[ratchet.unknown_table]\n\"src/a.ts\" = 1\n",
     ];
@@ -481,4 +452,37 @@ fn rejects_unknown_sections_fields_and_ratchet_tables() {
             "expected Parse error for:\n{raw}"
         );
     }
+}
+
+#[test]
+fn rejects_legacy_python_and_go_tables_but_allows_custom_packs() {
+    for raw in [
+        "version = 2\n[languages.python]\nenabled = false\n",
+        "version = 2\n[languages.python]\nfmt = true\nselect = [\"E\"]\n",
+        "version = 2\n[languages.python]\nline_length = 88\n",
+        "version = 2\n[languages.go]\nallow_go_vet_fallback = true\n",
+        "version = 2\n[languages.go]\nfmt = false\n",
+    ] {
+        let err = parse_config(raw, Path::new("remand.toml"));
+        assert!(
+            matches!(err, Err(ConfigError::Validation { ref message }) if message.contains("removed in remand 0.4")),
+            "expected legacy Validation error for:\n{raw}\ngot: {err:?}"
+        );
+    }
+
+    let custom_python = r#"
+version = 2
+
+[languages.python]
+enabled = "auto"
+extensions = [".py"]
+
+[languages.python.lint]
+command = ["ruff", "check", "{files}"]
+format = "exit_code"
+"#;
+    assert!(
+        parse_config(custom_python, Path::new("remand.toml")).is_ok(),
+        "custom pack named python with [languages.python.lint] must be allowed"
+    );
 }

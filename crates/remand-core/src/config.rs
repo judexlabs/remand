@@ -1,5 +1,7 @@
 #[path = "config_languages.rs"]
 mod languages;
+#[path = "config_legacy.rs"]
+mod legacy;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -333,6 +335,8 @@ pub fn parse_config(raw: &str, path: &Path) -> Result<RemandConfig, ConfigError>
         }
     }
 
+    legacy::reject_legacy_builtin_languages(raw)?;
+
     let config: RemandConfig = toml::from_str(raw).map_err(|source| ConfigError::Parse {
         path: path.to_path_buf(),
         source,
@@ -385,8 +389,6 @@ fn default_lock_configs() -> Vec<String> {
         "remand.toml",
         "tsconfig*.json",
         "Cargo.toml",
-        "pyproject.toml",
-        "go.mod",
         ".github/workflows/*",
     ]
     .into_iter()

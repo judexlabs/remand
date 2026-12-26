@@ -1,12 +1,10 @@
-//! Native static lint and format adapters for TypeScript/JavaScript, Rust, Python, and Go.
+//! Native static lint and format adapters for TypeScript/JavaScript and Rust.
 
 pub mod custom;
 mod custom_parse;
 pub mod detect;
 pub mod ephemeral;
-mod go;
 pub mod process;
-mod python;
 mod rust;
 mod rust_parse;
 mod stream;
@@ -25,15 +23,11 @@ use remand_core::progress::{NoopProgress, ProgressEvent, ProgressReporter};
 
 pub use custom::{CustomDiagDefaults, CustomLanguageAdapter};
 pub use detect::{DetectedStack, detect_stacks, has_ancestor_node_modules};
-pub use ephemeral::{
-    GeneratedTsConfigs, write_python_ephemeral_config, write_ts_ephemeral_configs,
-};
-pub use go::{GoAdapter, parse_golangci_lint_json};
+pub use ephemeral::{GeneratedTsConfigs, write_ts_ephemeral_configs};
 pub use process::{
     CommandOutput, CommandRunner, CommandSpec, ProcessError, SystemCommandRunner,
     chunk_paths_for_argv, path_to_posix, tool_crash_diagnostic,
 };
-pub use python::{PythonAdapter, parse_ruff_json};
 pub use rust::RustAdapter;
 pub use rust_parse::parse_clippy_json;
 pub(crate) use support::{
@@ -381,13 +375,6 @@ pub fn required_tools_for_stacks(
                 }
             }
             "rust" => push_unique(&mut tools, ToolId::Cargo),
-            "python" => push_unique(&mut tools, ToolId::Ruff),
-            "go" => {
-                push_unique(&mut tools, ToolId::GolangciLint);
-                if config.languages.go.fmt {
-                    push_unique(&mut tools, ToolId::Gofmt);
-                }
-            }
             other => {
                 if config
                     .languages
@@ -421,13 +408,6 @@ fn adapter_for_language(
         )),
         "rust" => Some(Box::new(
             RustAdapter::with_runner_and_tools(SystemCommandRunner, tools).with_progress(progress),
-        )),
-        "python" => Some(Box::new(
-            PythonAdapter::with_runner_and_tools(SystemCommandRunner, tools)
-                .with_progress(progress),
-        )),
-        "go" => Some(Box::new(
-            GoAdapter::with_runner_and_tools(SystemCommandRunner, tools).with_progress(progress),
         )),
         other => config.languages.custom.contains_key(other).then(|| {
             Box::new(

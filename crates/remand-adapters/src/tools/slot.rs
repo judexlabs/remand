@@ -332,11 +332,7 @@ pub(crate) fn collect_active_slots_for_config(
     config: &RemandConfig,
 ) -> BTreeSet<PathBuf> {
     let mut active = BTreeSet::new();
-    let mut ids = vec![
-        super::ToolId::Oxc { type_aware: true },
-        super::ToolId::Ruff,
-        super::ToolId::GolangciLint,
-    ];
+    let mut ids = vec![super::ToolId::Oxc { type_aware: true }];
     for name in config.languages.custom.keys() {
         ids.push(super::ToolId::Custom(name.clone()));
     }

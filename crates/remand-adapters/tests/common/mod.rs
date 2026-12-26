@@ -79,44 +79,9 @@ impl FakeToolProvisioner {
                 },
             ),
             (
-                "ruff",
-                ToolResolution {
-                    bin_path: cache_root
-                        .join("binary")
-                        .join("ruff")
-                        .join("slot")
-                        .join("ruff"),
-                    root_dir: cache_root.join("binary").join("ruff").join("slot"),
-                    version: "0.17.8".to_owned(),
-                    provider: "binary",
-                },
-            ),
-            (
-                "golangci-lint",
-                ToolResolution {
-                    bin_path: cache_root
-                        .join("binary")
-                        .join("golangci-lint")
-                        .join("slot")
-                        .join("golangci-lint"),
-                    root_dir: cache_root.join("binary").join("golangci-lint").join("slot"),
-                    version: "2.16.0".to_owned(),
-                    provider: "binary",
-                },
-            ),
-            (
                 "cargo",
                 ToolResolution {
                     bin_path: PathBuf::from("cargo"),
-                    root_dir: PathBuf::new(),
-                    version: "system".to_owned(),
-                    provider: "system",
-                },
-            ),
-            (
-                "gofmt",
-                ToolResolution {
-                    bin_path: PathBuf::from("gofmt"),
                     root_dir: PathBuf::new(),
                     version: "system".to_owned(),
                     provider: "system",

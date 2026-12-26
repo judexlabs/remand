@@ -259,20 +259,20 @@ mod tests {
                     detail: None,
                 },
                 ToolStatusEntry {
-                    id: "ruff".to_owned(),
+                    id: "sqlfluff".to_owned(),
                     provider: "binary",
-                    version: "0.17.8".to_owned(),
+                    version: "3.3.0".to_owned(),
                     installed: false,
                     path: None,
                     detail: Some("not cached".to_owned()),
                 },
             ],
             sync_entries: vec![ToolStatusEntry {
-                id: "ruff".to_owned(),
+                id: "sqlfluff".to_owned(),
                 provider: "binary",
-                version: "0.17.8".to_owned(),
+                version: "3.3.0".to_owned(),
                 installed: true,
-                path: Some(PathBuf::from("cache/ruff")),
+                path: Some(PathBuf::from("cache/sqlfluff")),
                 detail: None,
             }],
             cleaned: 2,
@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(st_code, EXIT_FAIL);
         assert!(st_compact.contains("1/2 installed"));
         assert!(st_compact.contains("oxc [npm] 1.98.0 installed"));
-        assert!(st_compact.contains("ruff [binary] 0.17.8 missing — not cached"));
+        assert!(st_compact.contains("sqlfluff [binary] 3.3.0 missing — not cached"));
 
         let (st_json_code, st_json_raw) =
             match run_tools_with(dir.path(), ToolsAction::Status, FormatArg::Json, &fake) {
@@ -310,7 +310,7 @@ mod tests {
             };
         assert_eq!(sync_code, EXIT_PASS);
         assert!(sync_compact.contains("Synced 1 tool"));
-        assert!(sync_compact.contains("ruff [binary] 0.17.8 installed"));
+        assert!(sync_compact.contains("sqlfluff [binary] 3.3.0 installed"));
 
         let (sync_json_code, sync_json_raw) =
             match run_tools_with(dir.path(), ToolsAction::Sync, FormatArg::Json, &fake) {

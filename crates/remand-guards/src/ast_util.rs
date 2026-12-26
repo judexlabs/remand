@@ -64,11 +64,7 @@ pub(crate) fn walk_tree<'tree>(root: Node<'tree>, mut f: impl FnMut(Node<'tree>)
 pub(crate) fn is_comment_node(node: Node<'_>, lang: GuardLang) -> bool {
     match lang {
         GuardLang::Rust => matches!(node.kind(), "line_comment" | "block_comment"),
-        GuardLang::TypeScript
-        | GuardLang::Tsx
-        | GuardLang::JavaScript
-        | GuardLang::Python
-        | GuardLang::Go => node.kind() == "comment",
+        GuardLang::TypeScript | GuardLang::Tsx | GuardLang::JavaScript => node.kind() == "comment",
     }
 }
 

@@ -303,9 +303,9 @@ mod tests {
             modified("apps/web/tsconfig.json", Some("a"), Some("b")),
             modified("Cargo.toml", Some("a"), Some("b")),
             ChangedFile {
-                path: "pyproject.toml.bak".to_owned(),
+                path: ".github/workflows/ci.yml.bak".to_owned(),
                 kind: FileChangeKind::Renamed {
-                    from: "pyproject.toml".to_owned(),
+                    from: ".github/workflows/ci.yml".to_owned(),
                 },
                 added_lines: BTreeSet::new(),
                 removed_lines: BTreeSet::new(),

@@ -15,8 +15,6 @@ pub const DEFAULT_OXLINT_VERSION: &str = "1.98.0";
 pub const DEFAULT_OXFMT_VERSION: &str = "0.83.0";
 pub const DEFAULT_REMAND_LINT_VERSION: &str = "0.1.2";
 pub const DEFAULT_TSGOLINT_VERSION: &str = "7.1.2000";
-pub const DEFAULT_RUFF_VERSION: &str = "0.17.8";
-pub const DEFAULT_GOLANGCI_LINT_VERSION: &str = "2.16.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveKind {
@@ -33,15 +31,6 @@ impl From<CustomArchiveKind> for ArchiveKind {
             CustomArchiveKind::Raw => Self::Raw,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct PinnedBinaryArtifact {
-    pub target: &'static str,
-    pub url: &'static str,
-    pub sha256: &'static str,
-    pub archive: ArchiveKind,
-    pub bin_name: &'static str,
 }
 
 #[derive(Debug, Clone)]
@@ -63,115 +52,6 @@ pub struct NpmToolSpec {
     pub packages: BTreeMap<String, String>,
     pub use_embedded_lock: bool,
     pub bin_name: String,
-}
-
-const RUFF_ARTIFACTS: &[PinnedBinaryArtifact] = &[
-    PinnedBinaryArtifact {
-        target: "aarch64-apple-darwin",
-        url: "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-apple-darwin.tar.gz",
-        sha256: "4a03725c823daa642e533db3a50b8d76b11149626ec39b0bcc1ad4b356704f5b",
-        archive: ArchiveKind::TarGz,
-        bin_name: "ruff",
-    },
-    PinnedBinaryArtifact {
-        target: "x86_64-apple-darwin",
-        url: "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-apple-darwin.tar.gz",
-        sha256: "5e195932481573e33ff329a081bf115d0f6aa551d81375810e6a23dcdedf6fb4",
-        archive: ArchiveKind::TarGz,
-        bin_name: "ruff",
-    },
-    PinnedBinaryArtifact {
-        target: "x86_64-unknown-linux-gnu",
-        url: "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz",
-        sha256: "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5",
-        archive: ArchiveKind::TarGz,
-        bin_name: "ruff",
-    },
-    PinnedBinaryArtifact {
-        target: "aarch64-unknown-linux-gnu",
-        url: "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-aarch64-unknown-linux-gnu.tar.gz",
-        sha256: "331d7d3e4a1c2f2faf54336f796c5b77f31befd57fab370b9eeec02b29c46e19",
-        archive: ArchiveKind::TarGz,
-        bin_name: "ruff",
-    },
-    PinnedBinaryArtifact {
-        target: "x86_64-pc-windows-msvc",
-        url: "https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-pc-windows-msvc.zip",
-        sha256: "ed862f3aa59beac013c20006dc283b2b8db9ffe2eae04d2fbe36e2ada9c2bed0",
-        archive: ArchiveKind::Zip,
-        bin_name: "ruff.exe",
-    },
-];
-
-const GOLANGCI_LINT_ARTIFACTS: &[PinnedBinaryArtifact] = &[
-    PinnedBinaryArtifact {
-        target: "aarch64-apple-darwin",
-        url: "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz",
-        sha256: "8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf",
-        archive: ArchiveKind::TarGz,
-        bin_name: "golangci-lint",
-    },
-    PinnedBinaryArtifact {
-        target: "x86_64-apple-darwin",
-        url: "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-amd64.tar.gz",
-        sha256: "7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073",
-        archive: ArchiveKind::TarGz,
-        bin_name: "golangci-lint",
-    },
-    PinnedBinaryArtifact {
-        target: "x86_64-unknown-linux-gnu",
-        url: "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz",
-        sha256: "9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758",
-        archive: ArchiveKind::TarGz,
-        bin_name: "golangci-lint",
-    },
-    PinnedBinaryArtifact {
-        target: "aarch64-unknown-linux-gnu",
-        url: "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-arm64.tar.gz",
-        sha256: "528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066",
-        archive: ArchiveKind::TarGz,
-        bin_name: "golangci-lint",
-    },
-    PinnedBinaryArtifact {
-        target: "x86_64-pc-windows-msvc",
-        url: "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-windows-amd64.zip",
-        sha256: "56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219",
-        archive: ArchiveKind::Zip,
-        bin_name: "golangci-lint.exe",
-    },
-];
-
-pub fn current_target() -> Option<&'static str> {
-    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    {
-        Some("aarch64-apple-darwin")
-    }
-    #[cfg(all(target_arch = "x86_64", target_os = "macos"))]
-    {
-        Some("x86_64-apple-darwin")
-    }
-    #[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
-    {
-        Some("x86_64-unknown-linux-gnu")
-    }
-    #[cfg(all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"))]
-    {
-        Some("aarch64-unknown-linux-gnu")
-    }
-    #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
-    {
-        Some("x86_64-pc-windows-msvc")
-    }
-    #[cfg(not(any(
-        all(target_arch = "aarch64", target_os = "macos"),
-        all(target_arch = "x86_64", target_os = "macos"),
-        all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"),
-        all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"),
-        all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"),
-    )))]
-    {
-        None
-    }
 }
 
 pub fn resolve_oxc_spec(
@@ -224,62 +104,6 @@ pub fn resolve_oxc_spec(
         packages,
         use_embedded_lock: !has_override,
         bin_name: "oxlint".to_owned(),
-    })
-}
-
-pub fn resolve_builtin_binary_spec(
-    tool_id: &str,
-    config: &RemandConfig,
-    target: Option<&str>,
-) -> Result<BinaryToolSpec, ToolError> {
-    let (default_version, artifacts) = match tool_id {
-        "ruff" => (DEFAULT_RUFF_VERSION, RUFF_ARTIFACTS),
-        "golangci-lint" => (DEFAULT_GOLANGCI_LINT_VERSION, GOLANGCI_LINT_ARTIFACTS),
-        other => {
-            return Err(ToolError::InstallFailed {
-                tool: other.to_owned(),
-                detail: format!("unknown built-in binary tool `{other}`"),
-            });
-        }
-    };
-    let version_key = tool_id.replace('-', "_");
-    if let Some(override_ver) = config
-        .tools
-        .versions
-        .get(&version_key)
-        .or_else(|| config.tools.versions.get(tool_id))
-        && override_ver != default_version
-    {
-        return Err(ToolError::InstallFailed {
-            tool: tool_id.to_owned(),
-            detail: format!(
-                "no pinned SHA-256 checksum for override version `{override_ver}` (built-in pin is `{default_version}`)"
-            ),
-        });
-    }
-    let target = target.ok_or_else(|| ToolError::InstallFailed {
-        tool: tool_id.to_owned(),
-        detail: "current platform has no pinned binary artifact".to_owned(),
-    })?;
-    let artifact = artifacts
-        .iter()
-        .find(|a| a.target == target)
-        .ok_or_else(|| ToolError::InstallFailed {
-            tool: tool_id.to_owned(),
-            detail: format!("unsupported platform target `{target}`"),
-        })?;
-    Ok(BinaryToolSpec {
-        id: tool_id.to_owned(),
-        version: default_version.to_owned(),
-        url: artifact.url.to_owned(),
-        sha256: artifact.sha256.to_owned(),
-        archive: artifact.archive,
-        bin_name: artifact.bin_name.to_owned(),
-        slot_key: format!(
-            "{}-{}",
-            sanitize_segment(default_version),
-            &artifact.sha256[..12]
-        ),
     })
 }
 
@@ -402,23 +226,9 @@ pub(crate) fn resolve_plan(
         super::ToolId::Oxc { type_aware } => {
             Ok(ToolPlan::Npm(resolve_oxc_spec(config, *type_aware)?))
         }
-        super::ToolId::Ruff => Ok(ToolPlan::Binary(resolve_builtin_binary_spec(
-            "ruff",
-            config,
-            current_target(),
-        )?)),
-        super::ToolId::GolangciLint => Ok(ToolPlan::Binary(resolve_builtin_binary_spec(
-            "golangci-lint",
-            config,
-            current_target(),
-        )?)),
         super::ToolId::Cargo => Ok(ToolPlan::System {
             tool_id: "cargo".to_owned(),
             bin: "cargo".to_owned(),
-        }),
-        super::ToolId::Gofmt => Ok(ToolPlan::System {
-            tool_id: "gofmt".to_owned(),
-            bin: "gofmt".to_owned(),
         }),
         super::ToolId::Custom(name) => {
             super::slot::validate_tool_id_segment(name)?;

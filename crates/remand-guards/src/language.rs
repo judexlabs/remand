@@ -6,8 +6,6 @@ pub enum GuardLang {
     Tsx,
     JavaScript,
     Rust,
-    Python,
-    Go,
 }
 
 impl GuardLang {
@@ -18,8 +16,6 @@ impl GuardLang {
             "tsx" => Some(Self::Tsx),
             "js" | "jsx" | "mjs" | "cjs" => Some(Self::JavaScript),
             "rs" => Some(Self::Rust),
-            "py" | "pyi" => Some(Self::Python),
-            "go" => Some(Self::Go),
             _ => None,
         }
     }
@@ -52,11 +48,6 @@ impl GuardLang {
                     || file_name.ends_with("_test.rs")
                     || file_name.ends_with("_tests.rs")
             }
-            Self::Python => {
-                (file_name.starts_with("test_") && file_name.ends_with(".py"))
-                    || file_name.ends_with("_test.py")
-            }
-            Self::Go => file_name.ends_with("_test.go"),
         }
     }
 }

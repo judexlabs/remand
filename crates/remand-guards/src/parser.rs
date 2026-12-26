@@ -11,8 +11,6 @@ struct ParserPool {
     tsx: Option<Parser>,
     js: Option<Parser>,
     rust: Option<Parser>,
-    python: Option<Parser>,
-    go: Option<Parser>,
 }
 
 impl ParserPool {
@@ -22,8 +20,6 @@ impl ParserPool {
             GuardLang::Tsx => &mut self.tsx,
             GuardLang::JavaScript => &mut self.js,
             GuardLang::Rust => &mut self.rust,
-            GuardLang::Python => &mut self.python,
-            GuardLang::Go => &mut self.go,
         }
     }
 }
@@ -38,8 +34,6 @@ fn ts_language(lang: GuardLang) -> Language {
         GuardLang::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
         GuardLang::JavaScript => tree_sitter_javascript::LANGUAGE.into(),
         GuardLang::Rust => tree_sitter_rust::LANGUAGE.into(),
-        GuardLang::Python => tree_sitter_python::LANGUAGE.into(),
-        GuardLang::Go => tree_sitter_go::LANGUAGE.into(),
     }
 }
 

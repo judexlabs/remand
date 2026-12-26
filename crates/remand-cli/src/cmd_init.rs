@@ -177,8 +177,6 @@ lock_configs = [
   "remand.toml",
   "tsconfig*.json",
   "Cargo.toml",
-  "pyproject.toml",
-  "go.mod",
   ".github/workflows/*",
 ]
 allow_ratchet_shrink_in_agent_mode = true
@@ -208,17 +206,6 @@ sort_package_json = true
 [languages.rust]
 enabled = "auto"
 fmt = true
-
-[languages.python]
-enabled = "auto"
-fmt = true
-select = ["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
-ignore = []
-
-[languages.go]
-enabled = "auto"
-fmt = true
-allow_go_vet_fallback = false
 "#
     )
 }
