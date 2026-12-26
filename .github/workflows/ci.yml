@@ -68,3 +68,19 @@ jobs:
           else
             cargo run --bin remand -- check --mode ci
           fi
+
+  site:
+    name: Product & Docs Site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @judexlabs/remand-lint build
+      - run: pnpm site:build
+      - run: pnpm site:check
+      - run: pnpm site:test

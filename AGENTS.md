@@ -2,7 +2,11 @@
 
 ## Visibility & License
 
-`judexlabs/remand` is a **PUBLIC, MIT-licensed** repository. All source files, comments, test fixtures, commit messages, and pull requests are publicly visible.
+`judexlabs/remand` is a **PUBLIC, dual-licensed** repository. All source files, comments, test fixtures, commit messages, and pull requests are publicly visible.
+
+- **Code, CLI, guards, adapters, `@judexlabs/remand-lint`, release tooling, site source, and config examples:** MIT License (`MIT`, see `LICENSE`).
+- **Documentation prose under `apps/site/src/content/docs/**`:** Creative Commons Attribution 4.0 International (`CC BY 4.0`, see `LICENSE-DOCS`).
+- **Trademarks, brand assets, & self-hosted fonts:** Judex Labs trademarks and brand assets are reserved; self-hosted `Inter` and `JetBrains Mono` variable fonts are licensed under `SIL OFL-1.1` (see `NOTICE`).
 
 ## Repository Layout
 
@@ -15,6 +19,9 @@
 - `plugins/remand` — multi-harness agent plugin manifests, skill, and concise end-user rules (`<= 12` lines).
   - Note: `plugins/remand/rules/AGENTS.md` is the **end-user plugin rule**, not this contributor guide.
 - `tools/release` (`@judexlabs/release-tool`) — zero-runtime-dependency `judex-release` CLI, `git-cliff` changelog integration (`cliff.toml`), tag/manifest verification, and release-note extraction.
+- `apps/site` (`@judexlabs/remand-site`, `"private": true`) — standalone bilingual product and documentation site for `remand.judexlabs.com` (Cloudflare Worker `judexlabs-remand`), reading same-repo `catalog/rules.json`, `Cargo.toml`, and `packages/remand-lint/package.json`.
+- `LICENSE-DOCS` — Creative Commons Attribution 4.0 International (`CC BY 4.0`) license governing documentation prose under `apps/site/src/content/docs/**`.
+- `NOTICE` — trademark/brand reservation and `SIL OFL-1.1` attribution for self-hosted fonts bundled by `apps/site`.
 - `scripts/install.sh` — POSIX shell installer for `remand@*` GitHub Release archives with mandatory SHA-256 verification.
 
 ## Public Hygiene & Security Boundaries
@@ -38,9 +45,14 @@ pnpm --filter @judexlabs/release-tool test
 pnpm lint
 pnpm format
 cargo run --bin remand -- check --mode agent
+pnpm site:dev
+pnpm site:build
+pnpm site:check
+pnpm site:test
+pnpm site:preview
 ```
 
-- Always build `@judexlabs/remand-lint` before running `pnpm lint` (`vp check --deny-warnings`), because presets load the built bundle (`dist/index.js`).
+- Always build `@judexlabs/remand-lint` before running `pnpm lint` or `pnpm site:check` (`vp check --deny-warnings`), because presets load the built bundle (`dist/index.js`).
 - `remand.toml` (v2) defaults to `default_mode = "agent"`; pass `--mode human` when intentionally editing locked configs or snapshotting ratchets.
 - Git pre-commit hook (`.vite-hooks/pre-commit`) runs `vp staged`, executing `vp check --fix` on staged `*.{ts,tsx,js,jsx,mjs,json}` files. Enable it locally with `pnpm exec vp hooks enable`.
 - Do not add inline suppressions or `WAIVER(...)` comments in `--mode agent`.
@@ -77,7 +89,19 @@ pnpm release lint [patch|minor|major|prepatch|preminor|premajor|<semver>] [--pre
      - crates.io (`remand-core`, `remand-guards`, `remand-adapters`, `remand-cli`): GitHub Actions, owner `judexlabs`, repository `remand`, workflow `release.yml`, blank environment.
   4. Run `git push origin release --follow-tags`; `release.yml` detects all `0.1.0` packages/crates are already live, skips registry uploads, builds the 5-platform binaries, and publishes both GitHub Releases.
 
+### Product & Docs Site (`apps/site`)
+
+- `apps/site` uses a standalone bundler `apps/site/tsconfig.json` (`"moduleResolution": "Bundler"`, `"paths": { "@/*": ["./src/*"] }`) and has zero `rolldown` version pins or overrides.
+- `remand.toml` (and root/site `vite.config.ts`) ignore generated and vendored site files: `apps/site/dist/**`, `apps/site/.tanstack/**`, `apps/site/.wrangler/**`, `apps/site/src/routeTree.gen.ts`, `apps/site/src/components/ui/**`, `apps/site/components.json`, and `apps/site/src/content/docs/**/*.mdx`.
+- **Cloudflare Workers Git Build settings** (`judexlabs-remand`):
+  - Root directory: `/`
+  - Build command: `pnpm site:build`
+  - Deploy command: `npx wrangler deploy --config apps/site/wrangler.jsonc`
+  - Custom domain: `remand.judexlabs.com`
+  - Watch paths: `apps/site/**`, `catalog/rules.json`, `Cargo.toml`, `packages/remand-lint/package.json`, `pnpm-lock.yaml`
+
 ### Website & Documentation Sync
 
+- Keep `apps/site` aligned when changing `catalog/rules.json`, `@judexlabs/remand-lint` rules, CLI subcommands, MCP tools, `remand.toml` config schema, or supported stacks, and verify with `pnpm site:build && pnpm site:check && pnpm site:test`.
 - Package versions (`remand-cli` on crates.io, `@judexlabs/remand-lint` on npm) are fetched dynamically by `https://judexlabs.com/api/versions`.
 - Whenever changing `catalog/rules.json`, `@judexlabs/remand-lint` rules, CLI subcommands, MCP tools, `remand.toml` config schema, or supported stacks, update `src/data/upstream/remand.json` and `src/content/docs/{en,zh-cn}/remand/` in `https://github.com/judexlabs/website` and verify with `pnpm build && pnpm check && pnpm test`.
