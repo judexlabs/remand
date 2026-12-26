@@ -2,6 +2,23 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.4.0](https://github.com/judexlabs/remand/compare/remand@0.3.0...remand@0.4.0) - 2026-12-26
+
+### Bug Fixes
+
+- **adapters:** Harden native ts/rust checks and align manifests ([84f08eb](https://github.com/judexlabs/remand/commit/84f08ebfb16392d0200873a29b9b38260a6d3c33))
+
+### Documentation
+
+- Document TS+Rust scope and native-config-first TS ([1a33437](https://github.com/judexlabs/remand/commit/1a3343711a23d2a98c22e84ef7758d53310e3651))
+
+### Features
+
+- **check:** Dedupe Rust RMD-INT-002 when clippy denies panic escapes ([b391c70](https://github.com/judexlabs/remand/commit/b391c70d88b6c1c0a691a8eda8ab4b485f28cb17))
+- **adapters:** Run repo-native TS lint/fmt (vite-plus/oxlint) before managed fallback ([d056bf6](https://github.com/judexlabs/remand/commit/d056bf63ec14e5e52cbaf809b5287fbe29c3b599))
+- **config:** Add languages.ts source/lint_command/fmt_command ([736e60d](https://github.com/judexlabs/remand/commit/736e60d79f4f85969afa795cc3400507069a3142))
+- **[BREAKING]** **remand:** Drop built-in Go and Python support ([517d4bc](https://github.com/judexlabs/remand/commit/517d4bc918d9b61eb0c2216a47f6318ca01a6bf2))
+
 ## [0.3.0](https://github.com/judexlabs/remand/compare/remand@0.2.0...remand@0.3.0) - 2026-12-26
 
 ### Features
