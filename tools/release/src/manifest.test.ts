@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vite-plus/test';
 import { canonicalizeJson, sha256Hex } from './canonical.ts';
+import { readCargoWorkspaceVersions } from './cargo-manifest.ts';
 import { buildRemandManifest, writeRemandManifest } from './manifest.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -57,13 +58,17 @@ describe('buildRemandManifest', () => {
   it('builds a complete RemandManifestV1 from the repository without private fields or leaks', () => {
     const manifest = buildRemandManifest({ repoRoot: REPO_ROOT });
 
+    const cliVersion = readCargoWorkspaceVersions(
+      fs.readFileSync(path.join(REPO_ROOT, 'Cargo.toml'), 'utf8'),
+    ).workspaceVersion;
+
     expect(manifest.schemaVersion).toBe(1);
     expect(manifest.sourceId).toBe('remand');
     expect(manifest.productId).toBe('remand');
     expect(manifest.repo).toBe('judexlabs/remand');
-    expect(manifest.tag).toBe('remand@0.1.0');
+    expect(manifest.tag).toBe(`remand@${cliVersion}`);
     expect(manifest.releaseUrl).toBe(
-      'https://github.com/judexlabs/remand/releases/tag/remand@0.1.0',
+      `https://github.com/judexlabs/remand/releases/tag/remand@${cliVersion}`,
     );
     expect(manifest.changelogUrl).toBe(
       'https://github.com/judexlabs/remand/blob/release/CHANGELOG.md',
@@ -77,7 +82,7 @@ describe('buildRemandManifest', () => {
       cli: {
         name: 'remand-cli',
         binary: 'remand',
-        version: '0.1.0',
+        version: cliVersion,
         registry: 'crates.io',
         installScriptUrl: 'https://github.com/judexlabs/remand/releases/latest/download/install.sh',
       },
