@@ -121,10 +121,10 @@ export const REMAND_DICTIONARY: Readonly<Record<Locale, RemandDictionary>> = {
   en: {
     metaTitle: 'Remand — Standalone Agent-First Lint & Format Gate | Judex Labs',
     metaDescription:
-      'Manage pinned Oxlint, Oxfmt, Ruff, and golangci-lint from a single remand.toml (v2) with isolated tool caching, diff-aware Tree-sitter guards, unidirectional entropy ratchets, custom language packs, and an 8-tool stdio MCP server.',
+      'Layer diff-aware Tree-sitter guards, unidirectional entropy ratchets, and an 8-tool stdio MCP server on native Vite+, Oxlint, Oxfmt, and Clippy configs — with managed ~/.remand/tools/ fallback and custom language packs.',
     hero: {
       heading: 'The standalone agent-first lint & format gate.',
-      lead: 'Manage pinned Oxlint, Oxfmt, Ruff, and golangci-lint in ~/.remand/tools/ with zero repo dotfiles or devDependencies. Remand blocks inline suppressions, weakened configs, test tampering, and entropy creep using diff-aware Tree-sitter guards and unidirectional ratchets.',
+      lead: 'Keep your repo-native Vite+, Oxlint, Oxfmt, and Clippy configs in sync with your editor (or fall back to pinned engines in ~/.remand/tools/). Remand blocks inline suppressions, weakened configs, test tampering, and entropy creep using diff-aware Tree-sitter guards and unidirectional ratchets.',
       installCta: 'Install Remand',
       docsCta: 'Read Remand Docs',
       metaLine: `${SITE_CONFIG.cliVersion} · MIT · ${ruleCount} rules · ${stackCount} stacks + custom · Managed tools · ${mcpToolCount} MCP tools`,
@@ -164,9 +164,9 @@ export const REMAND_DICTIONARY: Readonly<Record<Locale, RemandDictionary>> = {
           body: 'Locks gate, compiler, manifest, and CI config files against weakening in default --mode agent while allowing strict downward edits inside [ratchet.*].',
         },
         'managed-tools': {
-          badge: '~/.remand/tools/',
-          title: 'Managed Tool Cache & Custom Languages',
-          body: 'Provisions pinned oxlint, oxfmt, @judexlabs/remand-lint, ruff, and golangci-lint with SRI/SHA-256 verification — plus declarative [languages.<id>] extensions.',
+          badge: 'native-first',
+          title: 'Native-First JS/TS & Managed Fallback',
+          body: 'Runs repo-native Vite+/Oxlint/Oxfmt (or custom lint_command/fmt_command) first, falls back to pinned engines in ~/.remand/tools/ with SRI verification, and supports declarative [languages.<id>] packs.',
         },
         'RMD-RAT-001..002': {
           badge: 'RMD-RAT-001..002',
@@ -243,10 +243,10 @@ export const REMAND_DICTIONARY: Readonly<Record<Locale, RemandDictionary>> = {
   'zh-cn': {
     metaTitle: 'Remand — 独立运行的 Agent 优先静态校验与格式化门禁 | Judex Labs',
     metaDescription:
-      '通过单一 remand.toml（v2）在隔离缓存中托管 Oxlint、Oxfmt、Ruff 与 golangci-lint，叠加基于 diff 的 Tree-sitter 完整性守卫、单向熵棘轮、自定义语言扩展与 8 工具 stdio MCP 服务。',
+      '在原生 Vite+、Oxlint、Oxfmt 与 Clippy 配置之上叠加基于 diff 的 Tree-sitter 守卫、单向熵棘轮与 8 工具 stdio MCP 服务，并提供隔离的 ~/.remand/tools/ 托管回退与自定义语言扩展。',
     hero: {
       heading: '独立运行的 Agent 优先静态校验与格式化门禁。',
-      lead: '在 ~/.remand/tools/ 中托管固定版本的 Oxlint、Oxfmt、Ruff 与 golangci-lint，无需向目标仓库写入配置文件或 devDependencies。Remand 通过基于 diff 的 Tree-sitter 完整性守卫与单向熵棘轮，拦截行内豁免、配置弱化、测试篡改与熵增。',
+      lead: '优先复用仓库原生的 Vite+、Oxlint、Oxfmt 与 Clippy 配置（与编辑器保持一致），缺少原生 JS/TS 配置时自动回退至 ~/.remand/tools/ 中的固定版本引擎。Remand 通过基于 diff 的 Tree-sitter 完整性守卫与单向熵棘轮，拦截行内豁免、配置弱化、测试篡改与熵增。',
       installCta: '安装 Remand',
       docsCta: '阅读 Remand 文档',
       metaLine: `${SITE_CONFIG.cliVersion} · MIT · ${ruleCount} 条规则 · ${stackCount} 种栈 + 自定义 · 托管工具链 · ${mcpToolCount} 个 MCP 工具`,
@@ -286,9 +286,9 @@ export const REMAND_DICTIONARY: Readonly<Record<Locale, RemandDictionary>> = {
           body: '在默认的 --mode agent 下锁定门禁、编译器、清单与 CI 配置文件，防止被削弱；仅允许对 [ratchet.*] 执行严格向下收紧。',
         },
         'managed-tools': {
-          badge: '~/.remand/tools/',
-          title: '托管工具缓存与自定义语言',
-          body: '在隔离缓存中校验并安装固定版本的 oxlint、oxfmt、@judexlabs/remand-lint、ruff 与 golangci-lint（SRI / SHA-256），并支持声明式 [languages.<id>] 扩展。',
+          badge: '原生优先',
+          title: 'JS/TS 原生优先与托管回退',
+          body: '优先运行仓库原生的 Vite+/Oxlint/Oxfmt（或自定义 lint_command/fmt_command），无原生配置时回退至 ~/.remand/tools/ 中经 SRI 校验的固定版本引擎，并支持声明式 [languages.<id>] 扩展。',
         },
         'RMD-RAT-001..002': {
           badge: 'RMD-RAT-001..002',

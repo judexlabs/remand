@@ -11,7 +11,7 @@ Remand 强制执行 **<UpstreamCount source="remand" metric="rules" /> 条规范
 
 <CardGrid>
   <Card title="内置守卫与核心规则（16 条）" icon="warning">
-    <Badge text="JS/TS · Rust · Python · Go" variant="note" /> 配置锁、熵棘轮、缺工具拦截、豁免指令、测试篡改、静默吞错与契约注释。
+    <Badge text="JS/TS · Rust" variant="note" /> 配置锁、熵棘轮、缺工具拦截、豁免指令、测试篡改、静默吞错与契约注释。
 
     [浏览内置规则 →](/zh-cn/docs/rules/built-in)
   </Card>
@@ -45,4 +45,4 @@ remand explain RMD-TST-004
 
 ## 覆盖关系摘要
 
-在 JS/TS 栈启用 `@judexlabs/remand-lint`（自动打包在 `~/.remand/tools/` 中并由 `[languages.ts].preset` 配置）后，其更深层的 AST 规则会自动取代重叠的 Tree-sitter 检查（`RMD-TS-002` 覆盖 `RMD-TST-004`；`RMD-TS-003` 覆盖 `RMD-TST-005`；`RMD-TS-005` 覆盖 `RMD-INT-003`；`RMD-TS-006` 覆盖 `RMD-INT-001`；`RMD-TS-011` 与 `RMD-TS-012` 覆盖 `RMD-INT-002`；仅当 `guards.contract_comments = "all"` 且前缀为默认值时 `RMD-TS-013` 覆盖 `RMD-CMT-001`）。
+在 JS/TS 栈启用 `@judexlabs/remand-lint`（通过原生 `--print-config` 或 managed 预设 `[languages.ts].preset`）后，其更深层的 AST 规则会自动取代重叠的 Tree-sitter 检查（`RMD-TS-002` 覆盖 `RMD-TST-004`；`RMD-TS-003` 覆盖 `RMD-TST-005`；`RMD-TS-005` 覆盖 `RMD-INT-003`；`RMD-TS-006` 覆盖 `RMD-INT-001`；`RMD-TS-011` 与 `RMD-TS-012` 覆盖 `RMD-INT-002`；仅当 `guards.contract_comments = "all"` 且前缀为默认值时 `RMD-TS-013` 覆盖 `RMD-CMT-001`）。在 Rust 栈中，当每个 `[package]` 清单都将五条 panic 逃生 Clippy lint 设为 `deny`/`forbid` 时，`RMD-INT-002` 会自动去重。

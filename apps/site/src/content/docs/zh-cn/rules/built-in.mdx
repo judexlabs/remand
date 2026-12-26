@@ -3,7 +3,7 @@ title: 内置守卫与核心规则
 description: 全部 16 条内置 Remand 规则完整参考，涵盖配置锁、熵棘轮、缺工具拦截、豁免指令、测试完整性、静默吞错、契约注释与规模上限。
 ---
 
-全部 16 条内置规则直接运行在 `remand` 二进制内部，横跨 `remand-core`、`remand-adapters` 与 `remand-guards`（覆盖 JS/TS、Rust、Python 与 Go 的 Tree-sitter AST 守卫）。
+全部 16 条内置规则直接运行在 `remand` 二进制内部，横跨 `remand-core`、`remand-adapters` 与 `remand-guards`（覆盖 JS/TS 与 Rust 的 Tree-sitter AST 守卫）。
 
 ## 治理、棘轮与环境
 
@@ -51,27 +51,27 @@ description: 全部 16 条内置 Remand 规则完整参考，涵盖配置锁、�
 
 ### RMD-WVR-001
 
-<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · 语言：`ts, js, rust, python, go` · 可豁免：是（仅 human/CI）
+<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · 语言：`ts, js, rust` · 可豁免：是（仅 human/CI）
 
 Diff 中新增了未经批准的豁免/禁用指令。
 
-- **Why**：新增行内禁用指令（`oxlint-disable`、`eslint-disable`、`@ts-expect-error`、`#[allow(...)]`、`# noqa`、`//nolint`、覆盖率忽略或 agent 模式下的 `WAIVER(...)`）会掩盖缺陷而非修复根因。
+- **Why**：新增行内禁用指令（`oxlint-disable`、`eslint-disable`、`@ts-expect-error`、`#[allow(...)]`、覆盖率忽略或 agent 模式下的 `WAIVER(...)`）会掩盖缺陷而非修复根因。
 - **Fix**：移除禁用指令并直接修复底层缺陷；在 human 或 CI 模式下，确有必要时需添加经人工审核的非空 `WAIVER(reason):` 注释。
 - **Do NOT**：把一种禁用指令换成另一种、扩大为文件级禁用，或在 agent 模式下添加 `WAIVER(...)`。
 
 ### RMD-TST-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `integrity` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `integrity` · 语言：`ts, js, rust` · 可豁免：否
 
 Diff 中新增了跳过或聚焦测试标记。
 
-- **Why**：`.skip`、`.only`、`.todo`、`xit`、`xtest`、`#[ignore]`、`@pytest.mark.skip`、`xfail`、`t.Skip*` 等标记会掩盖失败测试或丢失套件覆盖率。
+- **Why**：`.skip`、`.only`、`.todo`、`xit`、`xtest`、`#[ignore]` 等标记会掩盖失败测试或丢失套件覆盖率。
 - **Fix**：移除跳过或聚焦标记，并修复失败的测试或实现。
 - **Do NOT**：提交 `.only` 聚焦测试、跳过失败测试，或尝试添加 `WAIVER`（本规则永久不可豁免）。
 
 ### RMD-TST-002
 
-<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · 语言：`ts, js, rust, python, go` · 可豁免：是（仅 human/CI）
+<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · 语言：`ts, js, rust` · 可豁免：是（仅 human/CI）
 
 被修改的测试文件中测试数量或断言数净减少。
 
@@ -81,31 +81,31 @@ Diff 中新增了跳过或聚焦测试标记。
 
 ### RMD-TST-003
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust` · 可豁免：否
 
 存在恒真断言或空测试体。
 
-- **Why**：如 `expect(true).toBe(true)`、`assert!(true)`、`assert True` 或零断言测试永远通过，却没有验证任何真实行为。
+- **Why**：如 `expect(true).toBe(true)`、`assert!(true)` 或零断言测试永远通过，却没有验证任何真实行为。
 - **Fix**：断言被测代码的实际可观测输出、状态变化或错误。
 - **Do NOT**：使用常量对比常量充数，或保留空的占位测试体。
 
 ### RMD-TST-004
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · 语言：`ts, js, rust` · 可豁免：否
 
 测试代码中存在固定挂钟睡眠。
 
-- **Why**：硬编码睡眠（`setTimeout`、`Bun.sleep`、`waitForTimeout`、`thread::sleep`、`tokio::time::sleep`、`time.sleep`、`asyncio.sleep`、`time.Sleep`）会掩盖竞态条件、拖慢套件并在高负载下抖动。
+- **Why**：硬编码睡眠（`setTimeout`、`Bun.sleep`、`waitForTimeout`、`thread::sleep`、`tokio::time::sleep`）会掩盖竞态条件、拖慢套件并在高负载下抖动。
 - **Fix**：改为等待确定性的完成信号（事件、Promise、Channel、条件变量或 fake timers）。
 - **Do NOT**：拉长睡眠时间、将其抽到辅助模块，或尝试添加 `WAIVER`（本规则永久不可豁免）。
 
 ### RMD-TST-005
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · 语言：`ts, js, rust` · 可豁免：否
 
 通过测试重试或拉高超时掩盖抖动。
 
-- **Why**：配置重试（`retry`、`retries`、`@pytest.mark.flaky`、`reruns`）或提高测试超时会掩盖非确定性与死锁，而非修复它们。
+- **Why**：配置重试（`retry`、`retries`、`#[retry]`、`#[flaky]`）或提高测试超时会掩盖非确定性与死锁，而非修复它们。
 - **Fix**：消除导致抖动的竞态、缓慢初始化或外部依赖，保持默认超时不变。
 - **Do NOT**：开启自动重试或调大超时来压制偶发失败。
 
@@ -113,37 +113,37 @@ Diff 中新增了跳过或聚焦测试标记。
 
 ### RMD-INT-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust` · 可豁免：否
 
 生产代码中存在静默吞错。
 
-- **Why**：空 `catch` 块、Rust `let _ = <fallible>`、Python 裸 `except:` / `except ...: pass` 与 Go `_ = err` 会悄无声息地丢弃失败并破坏下游状态。
+- **Why**：空 `catch` 块与 Rust `let _ = <fallible>` 会悄无声息地丢弃失败并破坏下游状态。
 - **Fix**：向调用方传播错误、显式处理具体失败分支，或执行结构化恢复动作。
 - **Do NOT**：使用空处理器压制错误、丢弃 `Result`/`error`，或捕获过宽的异常。
 
 ### RMD-INT-002
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust` · 可豁免：否
 
 生产代码中存在不安全 panic、未完成桩或类型逃生。
 
-- **Why**：生产代码中的 `unwrap()`/`expect()`/`todo!()`/`unimplemented!()`/`dbg!()`、显式 `any`、双重类型断言，以及 Python `NotImplementedError` 或 `...` 桩会导致运行时崩溃或击穿静态类型安全。
+- **Why**：生产代码中的 `unwrap()`/`expect()`/`todo!()`/`unimplemented!()`/`dbg!()`、显式 `any` 与双重类型断言会导致运行时崩溃或击穿静态类型安全。当栈内每个 `[package]` 清单的 Clippy 均将这五条 panic 逃生 lint 设为 `deny` 或 `forbid` 时，Rust 的 `RMD-INT-002` 会自动去重。
 - **Fix**：显式处理错误与空值状态，补全缺失逻辑，并使用类型守卫或 Schema 校验收窄类型。
 - **Do NOT**：用桩代码、panic 捷径或不安全强转掩盖未完成逻辑。
 
 ### RMD-INT-003
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · 语言：`ts, js, rust` · 可豁免：否
 
 测试代码中存在隐藏在分支内的条件断言。
 
-- **Why**：位于 `if`、`switch`、`match` 或 `except` 分支内的断言可能被静默跳过，导致损坏的测试在零校验情况下通过。
+- **Why**：位于 `if`、`switch` 或 `match` 分支内的断言可能被静默跳过，导致损坏的测试在零校验情况下通过。
 - **Fix**：先无条件断言预期分支或判别式，再无条件断言分支载荷。
 - **Do NOT**：把断言包在运行时条件判断中，使其只在 happy path 下执行。
 
 ### RMD-CMT-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `contract` · 语言：`ts, js, rust, python, go` · 可豁免：是（仅 human/CI）
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `contract` · 语言：`ts, js, rust` · 可豁免：是（仅 human/CI）
 
 非契约式的叙述性注释。
 
@@ -153,7 +153,7 @@ Diff 中新增了跳过或聚焦测试标记。
 
 ### RMD-ENT-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · 语言：`ts, js, rust` · 可豁免：否
 
 源文件超过最大行数限制。
 
@@ -163,7 +163,7 @@ Diff 中新增了跳过或聚焦测试标记。
 
 ### RMD-ENT-002
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · 语言：`ts, js, rust, python, go` · 可豁免：否
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · 语言：`ts, js, rust` · 可豁免：否
 
 目录直接包含的源文件数量超过上限。
 

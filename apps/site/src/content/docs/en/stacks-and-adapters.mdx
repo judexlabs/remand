@@ -1,19 +1,28 @@
 ---
 title: Language Stacks & Adapters
-description: Auto-detection manifests, isolated ~/.remand/tools/ cache, ephemeral configs, automatic @judexlabs/remand-lint supersession, and declarative custom [languages.<id>] packs.
+description: Auto-detection manifests, native-first TS resolution (Vite+/Oxlint/Oxfmt), managed fallback cache, Rust Clippy dedupe, @judexlabs/remand-lint supersession, and custom [languages.<id>] packs.
 ---
 
-Remand automatically detects language stacks across your repository, collapses nested roots inside the same language stack, and runs pinned lint and format engines from an isolated user-level cache (`~/.remand/tools/`). Target repositories never need linter dotfiles or `devDependencies`.
+Remand automatically detects TypeScript/JavaScript and Rust stacks across your repository, collapses nested roots inside the same language stack, and runs your repository's native linter/formatter first before falling back to pinned engines in `~/.remand/tools/`.
 
 ## Detection Manifests & Support Matrix
 
 | Stack | Manifests / Extensions | Tool Source | Formatter | Deep Guards / Plugin |
 | --- | --- | --- | --- | --- |
-| TypeScript / JavaScript (`ts`) | `package.json`, `tsconfig.json`, `.ts`/`.tsx`/`.js`/`.jsx` | Isolated npm (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `oxlint-tsgolint`) | `oxfmt` | `@judexlabs/remand-lint` |
-| Rust (`rust`) | `Cargo.toml` | System (`cargo clippy`) | `cargo fmt` | Tree-sitter guards |
-| Python (`python`) | `pyproject.toml`, `ruff.toml`, `.ruff.toml`, `requirements.txt`, `setup.py` | SHA-256 binary (`ruff`) | `ruff format` | Tree-sitter guards |
-| Go (`go`) | `go.mod` | SHA-256 binary (`golangci-lint`) + system `gofmt` | `gofmt` | Tree-sitter guards |
+| TypeScript / JavaScript (`ts`) | `package.json`, `tsconfig.json`, `vite.config.*`, `.oxlintrc.*` | Native-first (`lint_command`/`fmt_command`, Vite+, `.oxlintrc.*`/`.oxfmtrc.*`) or isolated npm fallback (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `oxlint-tsgolint`) | `vp fmt` / `oxfmt` | `@judexlabs/remand-lint` |
+| Rust (`rust`) | `Cargo.toml` | System (`cargo clippy`) | `cargo fmt` | Tree-sitter guards (dedupes `RMD-INT-002`) |
 | Custom (`[languages.<id>]`) | `extensions` / `manifests` in `remand.toml` | `system`, `binary` (SHA-256), or `npm` (exact semver) | Optional command | Optional entropy |
+
+Built-in Python and Go adapters were removed in `0.4`. Wrap external linters such as Ruff or golangci-lint using declarative `[languages.<id>]` packs below if your repository uses them.
+
+### Native-First JS/TS Resolution (`[languages.ts].source`)
+
+Lint and format runners are resolved independently in strict precedence order:
+
+- **Lint:** `lint_command` -> `source = "managed"` -> Vite+ (`vite-plus` in `package.json` deps/devDeps and `vite.config.*` -> `vp lint`) -> `.oxlintrc.json` / `.oxlintrc.jsonc` / `oxlint.config.ts` (`oxlint`) -> `RMD-ENV-001` (if `source = "native"`) -> managed fallback.
+- **Format:** `fmt_command` -> `source = "managed"` -> Vite+ (`vp fmt`) -> `.oxfmtrc.json` / `.oxfmtrc.jsonc` (`oxfmt`) -> `RMD-ENV-001` (if `source = "native"`) -> managed fallback.
+
+In native mode, Remand omits `--config`, `--disable-nested-config`, `--type-aware`, and `--type-check` so your repository config controls them directly. Executables without path separators resolve from ancestor `node_modules/.bin` up to the repo root first, then `PATH`.
 
 ### Skipped Directories
 
@@ -31,14 +40,14 @@ Directory discovery honors `.gitignore` and `ignore.paths` in `remand.toml`, and
 
 ## Managed Tool Cache & Fail-Closed Behavior
 
-Remand provisions and caches managed tools in `~/.remand/tools/` (overridden by `REMAND_TOOLS_DIR` or `tools.cache_dir`):
+Remand provisions and caches fallback and custom tools in `~/.remand/tools/` (overridden by `REMAND_TOOLS_DIR` or `tools.cache_dir`):
 
-- **Isolated npm bundle (`oxc`):** Installs pinned `oxlint`, `oxfmt`, `@judexlabs/remand-lint`, and `oxlint-tsgolint` via an embedded npm lockfile with SRI integrity checks (`--ignore-scripts`). Requires Node.js `>= 22.18.0` only when an `npm`-backed language is active.
-- **Verified binaries (`ruff`, `golangci-lint`):** Downloads 5-platform release archives over TLS (`ring`), checks exact SHA-256 digests before atomic commit, and rejects archive path traversal or escaping symlinks.
-- **System toolchains (`cargo`, `gofmt`):** Resolves directly from `PATH`.
+- **Isolated npm bundle (`oxc`):** Needed only when TS lint or format resolves to managed fallback. Installs pinned `oxlint`, `oxfmt`, `@judexlabs/remand-lint`, and `oxlint-tsgolint` via an embedded npm lockfile with SRI integrity checks (`--ignore-scripts`). Requires Node.js `>= 22.18.0`.
+- **Custom verified binaries:** Downloads release archives declared under `[languages.<id>.tool]` over TLS (`ring`), checks exact SHA-256 digests before atomic commit, and rejects archive path traversal or escaping symlinks.
+- **System toolchains (`cargo`):** Resolves directly from `PATH`.
 - **Cache CLI:** Inspect with `remand tools status`, prewarm online with `remand tools sync`, and prune unreferenced slots with `remand tools clean`. Pass `--offline` (or set `REMAND_OFFLINE=1`) to forbid network access.
 
-Generated ephemeral configs (for `oxlint`, `oxfmt`, and `ruff`) are written strictly under `.remand/cache/` so your repository root stays clean.
+Generated ephemeral configs (for managed `oxlint` and `oxfmt` runs) are written strictly under `.remand/cache/` so your repository root stays clean.
 
 Each language supports `enabled = "auto" | true | false` in `remand.toml`:
 
@@ -50,25 +59,27 @@ Each language supports `enabled = "auto" | true | false` in `remand.toml`:
   When `gate.fail_on_missing_tool = true` (default) and an active stack lacks its managed tool or system toolchain (or is uncached in `--offline` mode), Remand exits `2` (`ESCALATE_TO_HUMAN`) with `RMD-ENV-001`. It never silently skips a check.
 </Aside>
 
-### Go `go vet` Fallback
+## Automatic Guard Deduplication
 
-By default, Go linting requires `golangci-lint` (`allow_go_vet_fallback = false`). Set `allow_go_vet_fallback = true` under `[languages.go]` only if your environment intentionally uses `go vet` instead of `golangci-lint`.
+### TypeScript / JavaScript (`@judexlabs/remand-lint`)
 
-## Automatic `@judexlabs/remand-lint` Supersession
+In **managed** mode, Remand drives `@judexlabs/remand-lint` directly from `[languages.ts]` in `remand.toml` and suppresses overlapping Tree-sitter guard rules per stack. In **native** mode, after clean lint runs, Remand executes `<prefix> --print-config` once: rules set to `"deny"`, `"error"`, or `2` qualify for supersession, while any rule weakened to a non-error level inside `overrides[].rules` disqualifies its superseded guard rule (so `RMD-INT-002` stays active if `no-double-type-assertion` is turned off in test overrides). If `--print-config` fails, Remand keeps all guards active rather than risking silent misses.
 
-For TypeScript/JavaScript stacks, Remand drives `@judexlabs/remand-lint` directly from `[languages.ts]` in `remand.toml` and automatically suppresses overlapping Tree-sitter guard rules per stack to eliminate duplicate diagnostics:
-
-| `[languages.ts]` Configuration | Superseded Built-in Rules |
+| Enabled `@judexlabs/remand-lint` Rule(s) | Superseded Built-in Rules |
 | --- | --- |
-| `preset = "recommended"` | `RMD-TST-004`, `RMD-TST-005`, `RMD-INT-001`, `RMD-INT-003` |
-| `preset = "strict"` or `"all"` | `RMD-TST-004`, `RMD-TST-005`, `RMD-INT-001`, `RMD-INT-003`, `RMD-INT-002` (plus `RMD-CMT-001` only when `guards.contract_comments = "all"` and prefixes match defaults) |
-| Explicit `"remand-lint/no-fixed-sleep": "error"` | `RMD-TST-004` |
-| Explicit `"remand-lint/no-flake-masking": "error"` | `RMD-TST-005` |
-| Explicit `"remand-lint/no-silent-catch": "error"` | `RMD-INT-001` |
-| Explicit `"remand-lint/no-conditional-expect": "error"` | `RMD-INT-003` |
-| Both `no-double-type-assertion` and `no-unsafe-type-escape` set to `"error"` | `RMD-INT-002` |
+| `preset = "recommended"` (managed) | `RMD-TST-004`, `RMD-TST-005`, `RMD-INT-001`, `RMD-INT-003` |
+| `preset = "strict"` or `"all"` (managed) | `RMD-TST-004`, `RMD-TST-005`, `RMD-INT-001`, `RMD-INT-003`, `RMD-INT-002` (plus `RMD-CMT-001` only when `guards.contract_comments = "all"` and prefixes match defaults) |
+| `"remand-lint/no-fixed-sleep"` at error/`deny` | `RMD-TST-004` |
+| `"remand-lint/no-flake-masking"` at error/`deny` | `RMD-TST-005` |
+| `"remand-lint/no-silent-catch"` at error/`deny` | `RMD-INT-001` |
+| `"remand-lint/no-conditional-expect"` at error/`deny` | `RMD-INT-003` |
+| Both `no-double-type-assertion` and `no-unsafe-type-escape` at error/`deny` | `RMD-INT-002` |
 
-Non-overlapping guards (`RMD-WVR-001`, `RMD-TST-001`, `RMD-TST-002`, `RMD-TST-003`, `RMD-ENT-001`, `RMD-ENT-002`) always remain active.
+### Rust (`cargo clippy`)
+
+When `cargo clippy` finishes without a tool crash and **every** `[package]` manifest under the stack root explicitly sets all five of `unwrap_used`, `expect_used`, `todo`, `unimplemented`, and `dbg_macro` to `"deny"` or `"forbid"` (either in its own `[lints.clippy]` or via `[lints] workspace = true` inheriting `[workspace.lints.clippy]`), Remand suppresses the overlapping Rust `RMD-INT-002` guard diagnostic to avoid duplicate reports. Group lints such as `clippy::all` do not trigger deduplication.
+
+Non-overlapping guards (`RMD-WVR-001`, `RMD-TST-001`, `RMD-TST-002`, `RMD-TST-003`, `RMD-ENT-001`, `RMD-ENT-002`) always remain active across both stacks.
 
 ## Declarative Custom Languages (`[languages.<id>]`)
 

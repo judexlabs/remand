@@ -125,7 +125,7 @@ describe('REMAND_SITE_DATA', () => {
     expect(REMAND_SITE_DATA.mcpTools).toEqual(expected);
   });
 
-  it('exposes the 8 CLI subcommands, 4 stacks, and release URLs', () => {
+  it('exposes the 8 CLI subcommands, 2 stacks, and release URLs', () => {
     expect(REMAND_SITE_DATA.cliSubcommands).toEqual([
       'check',
       'lint',
@@ -136,7 +136,7 @@ describe('REMAND_SITE_DATA', () => {
       'explain',
       'mcp',
     ]);
-    expect(REMAND_SITE_DATA.supportedStacks).toEqual(['ts-js', 'rust', 'python', 'go']);
+    expect(REMAND_SITE_DATA.supportedStacks).toEqual(['ts-js', 'rust']);
     expect(REMAND_SITE_DATA.installScriptUrl).toBe(
       'https://github.com/judexlabs/remand/releases/latest/download/install.sh',
     );

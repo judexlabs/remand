@@ -12,8 +12,6 @@ In default `--mode agent`, Remand compares the working tree against `diff.base` 
 - `remand.toml`
 - `tsconfig*.json`
 - `Cargo.toml`
-- `pyproject.toml`
-- `go.mod`
 - `.github/workflows/*`
 
 Any unauthorized change triggers `RMD-CFG-001` (`ESCALATE_TO_HUMAN`, exit `2`). The sole exception inside `remand.toml` — when `allow_ratchet_shrink_in_agent_mode = true` — is a strict downward reduction (or removal) of existing keys inside `[ratchet.*]`, typically applied via `remand ratchet sync`.

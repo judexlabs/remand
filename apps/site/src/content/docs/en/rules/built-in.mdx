@@ -3,7 +3,7 @@ title: Built-in Guards & Core Rules
 description: Complete reference for all 16 built-in Remand rules covering config locks, entropy ratchets, missing managed or system tools, waivers, test integrity, silent errors, contract comments, and entropy limits.
 ---
 
-All 16 built-in rules run directly inside the `remand` binary across `remand-core`, `remand-adapters`, and `remand-guards` (Tree-sitter AST guards for JS/TS, Rust, Python, and Go).
+All 16 built-in rules run directly inside the `remand` binary across `remand-core`, `remand-adapters`, and `remand-guards` (Tree-sitter AST guards for JS/TS and Rust).
 
 ## Governance, Ratchets & Environment
 
@@ -51,27 +51,27 @@ Required managed tool or system toolchain binary is missing.
 
 ### RMD-WVR-001
 
-<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · Languages: `ts, js, rust, python, go` · Waivable: Yes (human/CI only)
+<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · Languages: `ts, js, rust` · Waivable: Yes (human/CI only)
 
 Unapproved suppression directive added in diff.
 
-- **Why:** Adding inline disable directives (`oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `#[allow(...)]`, `# noqa`, `//nolint`, coverage ignores, or unapproved `WAIVER(...)` in agent mode) hides defects instead of fixing them.
+- **Why:** Adding inline disable directives (`oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `#[allow(...)]`, coverage ignores, or unapproved `WAIVER(...)` in agent mode) hides defects instead of fixing them.
 - **Fix:** Remove the suppression directive and resolve the underlying defect directly. In human or CI mode, a legitimate exception requires a non-empty `WAIVER(reason):` comment reviewed by a human.
 - **Do NOT:** Replace one suppression directive with another, widen it to file scope, or add `WAIVER(...)` in agent mode.
 
 ### RMD-TST-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `integrity` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `integrity` · Languages: `ts, js, rust` · Waivable: No
 
 New skipped or focused test marker added in diff.
 
-- **Why:** Markers such as `.skip`, `.only`, `.todo`, `xit`, `xtest`, `#[ignore]`, `@pytest.mark.skip`, `xfail`, and `t.Skip*` silence failing tests or drop coverage of the suite.
+- **Why:** Markers such as `.skip`, `.only`, `.todo`, `xit`, `xtest`, and `#[ignore]` silence failing tests or drop coverage of the suite.
 - **Fix:** Remove the skip or focus marker and fix the failing test or implementation.
 - **Do NOT:** Leave `.only` focused tests committed, skip failing tests, or attempt to add a `WAIVER` (this rule is never waivable).
 
 ### RMD-TST-002
 
-<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · Languages: `ts, js, rust, python, go` · Waivable: Yes (human/CI only)
+<Badge text="ESCALATE_TO_HUMAN" variant="danger" /> <Badge text="remand-guards" variant="note" /> `integrity` · Languages: `ts, js, rust` · Waivable: Yes (human/CI only)
 
 Net reduction in tests or assertions across modified test files.
 
@@ -81,31 +81,31 @@ Net reduction in tests or assertions across modified test files.
 
 ### RMD-TST-003
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust` · Waivable: No
 
 Tautological assertion or empty test body.
 
-- **Why:** Assertions like `expect(true).toBe(true)`, `assert!(true)`, `assert True`, or tests with zero assertions always pass without verifying any real behavior.
+- **Why:** Assertions like `expect(true).toBe(true)`, `assert!(true)`, or tests with zero assertions always pass without verifying any real behavior.
 - **Fix:** Assert the actual observable output, state change, or error produced by the code under test.
 - **Do NOT:** Substitute constant-to-constant checks or leave placeholder test bodies empty.
 
 ### RMD-TST-004
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · Languages: `ts, js, rust` · Waivable: No
 
 Fixed wall-clock sleep inside test code.
 
-- **Why:** Hard-coded sleeps (`setTimeout`, `Bun.sleep`, `waitForTimeout`, `thread::sleep`, `tokio::time::sleep`, `time.sleep`, `asyncio.sleep`, `time.Sleep`) mask race conditions, slow test suites, and flake under load.
+- **Why:** Hard-coded sleeps (`setTimeout`, `Bun.sleep`, `waitForTimeout`, `thread::sleep`, `tokio::time::sleep`) mask race conditions, slow test suites, and flake under load.
 - **Fix:** Await a deterministic completion signal (event, promise, channel, condition variable, or fake timers) instead of sleeping.
 - **Do NOT:** Increase the sleep duration, move it into a helper module, or add a `WAIVER` (this rule is never waivable).
 
 ### RMD-TST-005
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `stability` · Languages: `ts, js, rust` · Waivable: No
 
 Flake masking via test retries or inflated timeouts.
 
-- **Why:** Adding retries (`retry`, `retries`, `@pytest.mark.flaky`, `reruns`) or raising test timeouts conceals nondeterminism and deadlocks instead of fixing them.
+- **Why:** Adding retries (`retry`, `retries`, `#[retry]`, `#[flaky]`) or raising test timeouts conceals nondeterminism and deadlocks instead of fixing them.
 - **Fix:** Eliminate the race condition, slow setup, or external dependency causing flakiness and keep default timeouts intact.
 - **Do NOT:** Turn on automatic retries or bump timeouts to paper over intermittent failures.
 
@@ -113,37 +113,37 @@ Flake masking via test retries or inflated timeouts.
 
 ### RMD-INT-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust` · Waivable: No
 
 Silent error swallowing in production code.
 
-- **Why:** Empty catch blocks, Rust `let _ = <fallible>`, Python bare `except:` / `except ...: pass`, and Go `_ = err` drop failures silently and corrupt downstream state.
+- **Why:** Empty catch blocks and Rust `let _ = <fallible>` drop failures silently and corrupt downstream state.
 - **Fix:** Propagate the error to the caller, handle the specific failure case explicitly, or record a structured recovery action.
 - **Do NOT:** Suppress the error with an empty handler, discard the `Result`/`error`, or catch overly broad exceptions.
 
 ### RMD-INT-002
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust` · Waivable: No
 
 Unsafe panic, stub, or type escape in production code.
 
-- **Why:** Production `unwrap()`/`expect()`/`todo!()`/`unimplemented!()`/`dbg!()`, explicit `any`, double type assertions, and Python `NotImplementedError` or `...` stubs crash at runtime or defeat static type safety.
+- **Why:** Production `unwrap()`/`expect()`/`todo!()`/`unimplemented!()`/`dbg!()`, explicit `any`, and double type assertions crash at runtime or defeat static type safety. Automatically suppressed for Rust when Clippy denies or forbids all five panic-escape lints across every package manifest in the stack.
 - **Fix:** Handle error and option states explicitly, implement the missing logic, and narrow types using validated guards or schemas.
 - **Do NOT:** Hide incomplete code behind stubs, panic shortcuts, or unsafe casts.
 
 ### RMD-INT-003
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `correctness` · Languages: `ts, js, rust` · Waivable: No
 
 Conditional assertion hidden inside a branch in test code.
 
-- **Why:** Assertions placed inside `if`, `switch`, `match`, or `except` blocks can be skipped silently, allowing a broken test to pass with zero verification.
+- **Why:** Assertions placed inside `if`, `switch`, or `match` blocks can be skipped silently, allowing a broken test to pass with zero verification.
 - **Fix:** Assert the expected branch or discriminant unconditionally first, then assert the branch-specific payload unconditionally.
 - **Do NOT:** Guard assertions behind runtime conditionals so they only run on the happy path.
 
 ### RMD-CMT-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `contract` · Languages: `ts, js, rust, python, go` · Waivable: Yes (human/CI only)
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `contract` · Languages: `ts, js, rust` · Waivable: Yes (human/CI only)
 
 Non-contract narrative comment.
 
@@ -153,7 +153,7 @@ Non-contract narrative comment.
 
 ### RMD-ENT-001
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · Languages: `ts, js, rust` · Waivable: No
 
 Source file exceeds maximum line count.
 
@@ -163,7 +163,7 @@ Source file exceeds maximum line count.
 
 ### RMD-ENT-002
 
-<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · Languages: `ts, js, rust, python, go` · Waivable: No
+<Badge text="FIX" variant="caution" /> <Badge text="remand-guards" variant="note" /> `entropy` · Languages: `ts, js, rust` · Waivable: No
 
 Directory exceeds maximum direct source file count.
 

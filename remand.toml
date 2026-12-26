@@ -25,12 +25,7 @@ paths = [
 
 [diff]
 base = "HEAD"
-lock_configs = [
-  "remand.toml",
-  "tsconfig*.json",
-  "Cargo.toml",
-  ".github/workflows/*",
-]
+lock_configs = ["remand.toml", "tsconfig*.json", "Cargo.toml", ".github/workflows/*"]
 allow_ratchet_shrink_in_agent_mode = true
 
 [guards]

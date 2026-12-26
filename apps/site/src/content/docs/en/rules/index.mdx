@@ -11,7 +11,7 @@ Every rule carries a stable `RMD-*` ID, a domain (`integrity`, `stability`, `cor
 
 <CardGrid>
   <Card title="Built-in Guards & Core Rules (16)" icon="warning">
-    <Badge text="JS/TS · Rust · Python · Go" variant="note" /> Config locks, entropy ratchets, missing-tool checks, waivers, test tampering, silent errors, and contract comments.
+    <Badge text="JS/TS · Rust" variant="note" /> Config locks, entropy ratchets, missing-tool checks, waivers, test tampering, silent errors, and contract comments.
 
     [Browse Built-in Rules →](/docs/rules/built-in)
   </Card>
@@ -45,4 +45,4 @@ Coding agents connected over `remand mcp` can query the same catalog metadata vi
 
 ## Supersession Summary
 
-When `@judexlabs/remand-lint` is active in a JS/TS stack (auto-bundled inside `~/.remand/tools/` and configured via `[languages.ts].preset`), its deeper AST rules automatically supersede matching Tree-sitter checks (`RMD-TS-002` supersedes `RMD-TST-004`; `RMD-TS-003` supersedes `RMD-TST-005`; `RMD-TS-005` supersedes `RMD-INT-003`; `RMD-TS-006` supersedes `RMD-INT-001`; `RMD-TS-011` and `RMD-TS-012` supersede `RMD-INT-002`; `RMD-TS-013` supersedes `RMD-CMT-001` when `guards.contract_comments = "all"` and prefixes match defaults).
+When `@judexlabs/remand-lint` is active in a JS/TS stack (via native `--print-config` or managed `[languages.ts].preset`), its deeper AST rules automatically supersede matching Tree-sitter checks (`RMD-TS-002` supersedes `RMD-TST-004`; `RMD-TS-003` supersedes `RMD-TST-005`; `RMD-TS-005` supersedes `RMD-INT-003`; `RMD-TS-006` supersedes `RMD-INT-001`; `RMD-TS-011` and `RMD-TS-012` supersede `RMD-INT-002`; `RMD-TS-013` supersedes `RMD-CMT-001` when `guards.contract_comments = "all"` and prefixes match defaults). For Rust stacks, `RMD-INT-002` is automatically deduplicated when every `[package]` manifest denies or forbids all five panic-escape Clippy lints.

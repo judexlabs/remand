@@ -3,7 +3,7 @@ title: 配置参考
 description: 完整 remand.toml v2 参考文档，包括 [tools] 缓存配置、standard 与 strict 预设对比、默认 lock_configs glob、[languages.*] 语言表与豁免策略。
 ---
 
-Remand 将仓库根目录下的 `remand.toml`（`version = 2`）作为唯一配置源——绝不抓取 `.oxlintrc*`、`vite.config.*`、`ruff.toml` 或 `.golangci.yml`。若文件不存在则使用内置默认值；解析启用 `deny_unknown_fields`，拼写错误会立即报错而不会静默失效。
+Remand 从仓库根目录读取 `remand.toml`（`version = 2`）作为门禁、棘轮、守卫与语言设置来源。对于 TypeScript/JavaScript 栈，默认的 `source = "auto"` 会优先使用仓库自身的原生 Linter/Formatter 配置（`lint_command`/`fmt_command`、Vite+ `vite.config.*` 或 `.oxlintrc.*`/`.oxfmtrc.*`），确保编辑器与门禁诊断完全一致；仅在缺少原生配置时回退至托管临时配置。Rust 始终直接调用 `cargo clippy` 读取 `Cargo.toml` lints。解析启用 `deny_unknown_fields`，拼写错误会立即报错而不会静默失效。
 
 ## 完整 `remand.toml` 参考（`version = 2`）
 
@@ -32,8 +32,6 @@ lock_configs = [
   "remand.toml",
   "tsconfig*.json",
   "Cargo.toml",
-  "pyproject.toml",
-  "go.mod",
   ".github/workflows/*",
 ]
 allow_ratchet_shrink_in_agent_mode = true
@@ -46,13 +44,16 @@ max_files_per_dir = 20
 
 [languages.ts]
 enabled = "auto" # "auto" | true | false
-preset = "strict" # "recommended" | "strict" | "all"
-type_aware = "auto" # "auto" | true | false
-type_check = "auto" # "auto" | true | false
+source = "auto" # "auto" | "native" | "managed"
+# lint_command = ["vp", "lint"] # 可选自定义原生命令（argv 数组）
+# fmt_command = ["vp", "fmt"]   # 可选自定义原生命令（argv 数组）
+preset = "strict" # 仅 managed 模式生效："recommended" | "strict" | "all"
+type_aware = "auto" # 仅 managed 模式生效："auto" | true | false
+type_check = "auto" # 仅 managed 模式生效："auto" | true | false
 fmt = true
 fmt_web_assets = false
 
-[languages.ts.fmt_options]
+[languages.ts.fmt_options] # 仅 managed 模式生效
 single_quote = true
 semi = true
 print_width = 100
@@ -60,28 +61,16 @@ tab_width = 2
 trailing_comma = "all"
 sort_package_json = true
 
-[languages.ts.rules]
+[languages.ts.rules] # 仅 managed 模式生效
 # "no-console" = "error"
 
-# [[languages.ts.overrides]]
+# [[languages.ts.overrides]] # 仅 managed 模式生效
 # files = ["src/index.ts"]
 # rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
 
 [languages.rust]
 enabled = "auto"
 fmt = true
-
-[languages.python]
-enabled = "auto"
-fmt = true
-select = ["E", "F", "B", "W", "S", "UP", "SIM", "PT", "RUF"]
-ignore = []
-# line_length = 100
-
-[languages.go]
-enabled = "auto"
-fmt = true
-allow_go_vet_fallback = false
 
 [ratchet.max_file_lines]
 [ratchet.max_files_per_dir]
@@ -116,15 +105,24 @@ allow_go_vet_fallback = false
 - `npm_client` — 隔离 npm 工具包使用的客户端（`"auto"`、`"npm"`、`"pnpm"` 或 `"bun"`）。
 - `[tools.versions]` — 可选的工具 ID 到精确 semver 版本号的映射（拒绝版本范围）。
 
+### `[languages.ts]` 来源校验
+
+- `source = "auto"`（默认）—— 若设置了 `lint_command`/`fmt_command` 则直接运行，否则自动探测 Vite+ 或 `.oxlintrc.*`/`.oxfmtrc.*`，无原生配置时回退至 `~/.remand/tools/` 托管配置。
+- `source = "native"` —— 要求存在原生配置或显式 `lint_command`/`fmt_command`（缺失时以 `RMD-ENV-001` fail-closed），并拒绝非默认的 managed 专属字段（`preset`、`rules`、`overrides`、`fmt_options`、`type_aware`、`type_check`）。
+- `source = "managed"` —— 始终使用托管临时配置，并拒绝设置 `lint_command` / `fmt_command`。
+- `lint_command` 与 `fmt_command` 必须是非空数组且 `argv[0]` 为非空可执行文件名或路径。
+
+<Aside type="note" title="旧版 Go 与 Python 配置表（0.4+）">
+  内置 `python` 与 `go` 支持已在 Remand `0.4` 移除。遗留的 `[languages.python]` 或 `[languages.go]` 表（包含布尔型 `fmt`、`select`/`ignore`/`line_length`/`allow_go_vet_fallback`，或缺少 `lint`/`fmt` 子表）会触发校验错误，提示删除该节或改用 `[languages.python.lint]` 定义自定义语言包。
+</Aside>
+
 ### `[diff]` 与配置锁定
 
-6 条默认 `lock_configs` glob 在 `--mode agent` 下保护门禁、编译器、清单与 CI 定义不被削弱：
+4 条默认 `lock_configs` glob 在 `--mode agent` 下保护门禁、编译器、清单与 CI 定义不被削弱：
 
 - `remand.toml`
 - `tsconfig*.json`
 - `Cargo.toml`
-- `pyproject.toml`
-- `go.mod`
 - `.github/workflows/*`
 
 启用 `allow_ratchet_shrink_in_agent_mode = true` 时，`--mode agent` 下对 `remand.toml` 的唯一合法修改是对 `[ratchet.*]` 内条目执行严格向下收缩或移除（通常由 `remand ratchet sync` 完成）。

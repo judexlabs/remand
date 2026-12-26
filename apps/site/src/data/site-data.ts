@@ -154,7 +154,7 @@ const MCP_TOOLS: readonly RemandMcpTool[] = [
   },
 ] as const;
 
-const SUPPORTED_STACKS = ['ts-js', 'rust', 'python', 'go'] as const;
+const SUPPORTED_STACKS = ['ts-js', 'rust'] as const;
 
 export const REMAND_SITE_DATA = {
   cliVersion: resolveCliVersion(),

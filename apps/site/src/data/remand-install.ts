@@ -73,34 +73,18 @@ codex plugin add remand@remand`,
 export const REMAND_STACKS = [
   {
     stack: 'TypeScript / JavaScript',
-    manifests: 'package.json, tsconfig.json, .ts/.tsx/.js/.jsx',
-    linter: 'oxlint (+ type-aware)',
-    formatter: 'oxfmt',
-    source: 'Isolated npm (~/.remand/tools)',
+    manifests: 'package.json, tsconfig.json, vite.config.*, .oxlintrc.*',
+    linter: 'vp lint / oxlint (native-first)',
+    formatter: 'vp fmt / oxfmt',
+    source: 'Repo-native or ~/.remand/tools',
     guards: '@judexlabs/remand-lint',
   },
   {
     stack: 'Rust',
     manifests: 'Cargo.toml',
-    linter: 'cargo clippy',
+    linter: 'cargo clippy (dedupes RMD-INT-002)',
     formatter: 'cargo fmt',
     source: 'System toolchain',
-    guards: 'Tree-sitter guards',
-  },
-  {
-    stack: 'Python',
-    manifests: 'pyproject.toml, ruff.toml, requirements.txt, setup.py',
-    linter: 'ruff check',
-    formatter: 'ruff format',
-    source: 'SHA-256 binary (~/.remand/tools)',
-    guards: 'Tree-sitter guards',
-  },
-  {
-    stack: 'Go',
-    manifests: 'go.mod',
-    linter: 'golangci-lint (optional go vet)',
-    formatter: 'gofmt',
-    source: 'SHA-256 binary + system gofmt',
     guards: 'Tree-sitter guards',
   },
   {
@@ -121,8 +105,8 @@ export const REMAND_PILLARS = [
   },
   {
     code: 'managed-tools',
-    title: 'Managed Tool Cache & Custom Languages',
-    body: 'Provisions pinned oxlint, oxfmt, @judexlabs/remand-lint, ruff, and golangci-lint in ~/.remand/tools/ with SRI/SHA-256 verification — plus declarative [languages.<id>] extensions.',
+    title: 'Native-First JS/TS & Managed Fallback',
+    body: 'Uses repo-native Vite+/Oxlint/Oxfmt (or custom lint_command/fmt_command) first to stay in sync with your editor, falling back to pinned engines in ~/.remand/tools/ and declarative [languages.<id>] packs.',
   },
   {
     code: 'RMD-RAT-001..002',
@@ -142,7 +126,7 @@ RMD-CFG-001 [integrity] [ESCALATE_TO_HUMAN] remand.toml:1:1 — Locked configura
   Fix: Revert the configuration change and fix the reported source defect directly; in agent mode only strict downward edits inside [ratchet.*] are permitted.
   Do NOT: Relax lint rules, widen ignore globs, alter tsconfig*.json, or modify CI workflows to bypass a failing check.
 RMD-TST-004 [stability] [FIX] src/worker.test.ts:18:9 — Fixed wall-clock sleep inside test code
-  Why: Hard-coded sleeps (setTimeout, Bun.sleep, waitForTimeout, thread::sleep, tokio::time::sleep, time.sleep, asyncio.sleep, time.Sleep) mask race conditions, slow test suites, and flake under load.
+  Why: Hard-coded sleeps (setTimeout, Bun.sleep, waitForTimeout, thread::sleep, tokio::time::sleep) mask race conditions, slow test suites, and flake under load.
   Fix: Await a deterministic completion signal (event, promise, channel, condition variable, or fake timers) instead of sleeping.
   Do NOT: Increase the sleep duration, move it into a helper module, or add a WAIVER (this rule is never waivable).`;
 

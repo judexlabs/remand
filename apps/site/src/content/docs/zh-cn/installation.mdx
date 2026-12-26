@@ -70,7 +70,7 @@ remand explain RMD-TST-004
 ```
 
 <Aside type="tip" title="托管工具缓存与 Node.js">
-  Remand 会将固定版本的 `oxlint`、`oxfmt`、`@judexlabs/remand-lint`、`ruff` 与 `golangci-lint` 安装到 `~/.remand/tools/`（可通过 `REMAND_TOOLS_DIR` 覆盖）。离线或 CI 环境可使用 `remand tools sync` 预热缓存，并通过 `--offline`（或 `REMAND_OFFLINE=1`）禁止联网下载。仅当启用 `npm` 系语言栈（如 `ts` 或自定义 `npm` 工具）时才需要 Node.js（`>= 22.18.0`）；纯 Rust、Python 与 Go 仓库无需 Node.js。
+  当未检测到原生 JS/TS 配置（或显式设置 `source = "managed"`）时，Remand 会将固定版本的 `oxlint`、`oxfmt` 与 `@judexlabs/remand-lint` 安装到 `~/.remand/tools/`（可通过 `REMAND_TOOLS_DIR` 覆盖）。离线或 CI 环境可使用 `remand tools sync` 预热缓存，并通过 `--offline`（或 `REMAND_OFFLINE=1`）禁止联网下载。仅当启用 `npm` 系语言栈（如 `ts` 或自定义 `npm` 工具）时才需要 Node.js（`>= 22.18.0`）；纯 Rust 仓库无需 Node.js。
 </Aside>
 
 ## 下一步

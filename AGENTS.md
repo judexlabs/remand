@@ -12,8 +12,8 @@
 
 - `catalog/rules.json` — single source of truth for all 31 `RMD-*` rule IDs, domains, actions, and `Why / Fix / Do NOT` metadata (mirrored byte-identically to `crates/remand-core/catalog/rules.json` for cross-platform `cargo package` builds; enforced by tests).
 - `crates/remand-core` — v2 config parsing (`[gate]`, `[tools]`, `[languages.*]`), rule catalog, diff/BLAKE3 tree hashing, governance locks, entropy ratchets, and Compact/JSON (schema v2)/SARIF renderers.
-- `crates/remand-guards` — Tree-sitter AST guards for JS/TS, Rust, Python, and Go (suppressions, test integrity, sleeps/retries, silent errors, contract comments, entropy counts).
-- `crates/remand-adapters` — standalone tool cache & provisioner (`tools/`), ephemeral config generators (`ephemeral.rs`), built-in adapters (`oxlint`/`oxfmt` + `@judexlabs/remand-lint`, Clippy/rustfmt, Ruff, golangci-lint/gofmt), and declarative custom `[languages.<id>]` runner with fail-closed missing-tool handling (`RMD-ENV-001`).
+- `crates/remand-guards` — Tree-sitter AST guards for JS/TS and Rust (suppressions, test integrity, sleeps/retries, silent errors, contract comments, entropy counts).
+- `crates/remand-adapters` — standalone tool cache & provisioner (`tools/`), native-first TS runner (`ts_source.rs`, `ts_native.rs`) with ephemeral fallback (`ephemeral.rs`), built-in adapters (`vp`/`oxlint`/`oxfmt` + `@judexlabs/remand-lint`, Clippy/rustfmt with `rust_lints.rs` `RMD-INT-002` dedupe), and declarative custom `[languages.<id>]` runner with fail-closed missing-tool handling (`RMD-ENV-001`).
 - `crates/remand-cli` — `remand` binary (8 subcommands: `check`, `lint`, `fmt`, `tools`, `init`, `ratchet`, `explain`, and stdio `mcp` exposing 8 tools) plus adversarial and manifest contract tests.
 - `packages/remand-lint` (`@judexlabs/remand-lint`) — 15 Oxlint/ESLint v9+ rules and dual presets (`recommended`, `strict`, `layout`, `all`).
 - `plugins/remand` — multi-harness agent plugin manifests, skill, and concise end-user rules (`<= 12` lines).

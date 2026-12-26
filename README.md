@@ -19,7 +19,7 @@
   </p>
 </div>
 
-Remand manages pinned lint and format engines (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `ruff`, `golangci-lint`) in an isolated user-level cache (`~/.remand/tools/`), configures everything from a single `remand.toml` (v2), and layers diff-aware Tree-sitter anti-cheat guards, unidirectional entropy ratchets, and an eight-tool MCP server built for coding agents, humans, and CI.
+Remand layers diff-aware Tree-sitter anti-cheat guards, unidirectional entropy ratchets, and an eight-tool MCP server on top of TypeScript/JavaScript and Rust repositories — preferring your repository's native Vite+, Oxlint, Oxfmt, or Clippy configuration first, falling back to an isolated user-level cache (`~/.remand/tools/`) when no native JS/TS config is present, and supporting arbitrary custom languages via `[languages.<id>]` in `remand.toml` (v2).
 
 ---
 
@@ -27,25 +27,26 @@ Remand manages pinned lint and format engines (`oxlint`, `oxfmt`, `@judexlabs/re
 
 Traditional linters assume humans maintain dotfiles and devDependencies in every repository. Coding agents fail in a different way — they optimize for exit code `0`:
 
-- Adding inline suppressions (`oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `#[allow(...)]`, `# noqa`, `//nolint`) instead of fixing defects.
+- Adding inline suppressions (`oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `#[allow(...)]`) instead of fixing defects.
 - Skipping tests, deleting assertions, or masking races with fixed wall-clock sleeps, retries, and inflated timeouts.
 - Editing locked compiler, manifest, or CI configuration files to weaken the gate.
 - Growing oversized files, flat directories, and legacy escape hatches over time.
 
-Remand owns the static lint, format, and integrity loop directly—with zero pollution of the target repo's `package.json`, `node_modules`, or root dotfiles—and supports arbitrary custom languages via `[languages.<id>]` in `remand.toml`. Test execution stays with your repository scripts and agents.
+Remand keeps your existing linter and editor diagnostics in sync (via `source = "auto"`), falls back to an isolated tool cache with zero repo pollution when no native JS/TS config exists, and supports arbitrary custom languages via `[languages.<id>]` in `remand.toml`. Test execution stays with your repository scripts and agents.
 
 ## How Remand Compares
 
-| Capability                                                            | Oxlint / Clippy / Ruff / golangci-lint | Lefthook / pre-commit |               Remand               |
-| --------------------------------------------------------------------- | :------------------------------------: | :-------------------: | :--------------------------------: |
-| Works out of the box with zero repo devDependencies or dotfiles       |                   No                   |          No           | Yes (isolated `~/.remand/tools/`)  |
-| Single self-contained config (`remand.toml` v2)                       |                   No                   |        Partial        |                Yes                 |
-| Block new suppressions & `WAIVER(...)` in agent mode                  |                Partial                 |          No           |        Yes (`RMD-WVR-001`)         |
-| Block config weakening (allow strict downward ratchet shrink)         |                   No                   |          No           |        Yes (`RMD-CFG-001`)         |
-| Block deleted assertions, skipped/focused tests, sleeps & retries     |                Partial                 |          No           |     Yes (`RMD-TST-001`..`005`)     |
-| Unidirectional entropy ratchets (`sync` down, never up in agent mode) |                   No                   |          No           |     Yes (`RMD-RAT-001`..`002`)     |
-| Declarative custom language packs (`sarif` / `json` / `regex`)        |                   No                   |     Orchestrates      |      Yes (`[languages.<id>]`)      |
-| Deterministic `Why / Fix / Do NOT` + `ESCALATE_TO_HUMAN` contract     |                   No                   |          No           | Yes (Compact / JSON / SARIF / MCP) |
+| Capability                                                            | Oxlint / Clippy | Lefthook / pre-commit |               Remand               |
+| --------------------------------------------------------------------- | :-------------: | :-------------------: | :--------------------------------: |
+| Uses your existing oxlint / Vite+ / clippy config                     |       Yes       |          Yes          |   Yes (native-first, zero drift)   |
+| Works out of the box with zero repo devDependencies or dotfiles       |       No        |          No           | Yes (isolated `~/.remand/tools/`)  |
+| Single self-contained config (`remand.toml` v2)                       |       No        |        Partial        |                Yes                 |
+| Block new suppressions & `WAIVER(...)` in agent mode                  |     Partial     |          No           |        Yes (`RMD-WVR-001`)         |
+| Block config weakening (allow strict downward ratchet shrink)         |       No        |          No           |        Yes (`RMD-CFG-001`)         |
+| Block deleted assertions, skipped/focused tests, sleeps & retries     |     Partial     |          No           |     Yes (`RMD-TST-001`..`005`)     |
+| Unidirectional entropy ratchets (`sync` down, never up in agent mode) |       No        |          No           |     Yes (`RMD-RAT-001`..`002`)     |
+| Declarative custom language packs (`sarif` / `json` / `regex`)        |       No        |     Orchestrates      |      Yes (`[languages.<id>]`)      |
+| Deterministic `Why / Fix / Do NOT` + `ESCALATE_TO_HUMAN` contract     |       No        |          No           | Yes (Compact / JSON / SARIF / MCP) |
 
 ## Diagnostic Protocol
 
@@ -58,7 +59,7 @@ RMD-CFG-001 [integrity] [ESCALATE_TO_HUMAN] remand.toml:1:1 — Locked configura
   Fix: Revert the configuration change and fix the reported source defect directly; in agent mode only strict downward edits inside `[ratchet.*]` are permitted.
   Do NOT: Relax lint rules, widen ignore globs, alter `tsconfig*.json`, or modify CI workflows to bypass a failing check.
 RMD-TST-004 [stability] [FIX] src/worker.test.ts:18:9 — Fixed wall-clock sleep inside test code
-  Why: Hard-coded sleeps (`setTimeout`, `Bun.sleep`, `waitForTimeout`, `thread::sleep`, `tokio::time::sleep`, `time.sleep`, `asyncio.sleep`, `time.Sleep`) mask race conditions, slow test suites, and flake under load.
+  Why: Hard-coded sleeps (`setTimeout`, `Bun.sleep`, `waitForTimeout`, `thread::sleep`, `tokio::time::sleep`) mask race conditions, slow test suites, and flake under load.
   Fix: Await a deterministic completion signal (event, promise, channel, condition variable, or fake timers) instead of sleeping.
   Do NOT: Increase the sleep duration, move it into a helper module, or add a `WAIVER` (this rule is never waivable).
 ```
@@ -71,7 +72,7 @@ When agent mode sees `[ESCALATE_TO_HUMAN]` (exit `2`), the agent must stop immed
 
 - **Governance & Environment:** `RMD-CFG-001` (locked config edited in agent mode), `RMD-ENV-001` (missing managed tool or system toolchain — fail closed).
 - **Entropy Ratchets:** `RMD-RAT-001` (metric exceeded baseline), `RMD-RAT-002` (metric improved — run `remand ratchet sync`), `RMD-ENT-001` (`max_file_lines`, default `500`), `RMD-ENT-002` (`max_files_per_dir`, default `20`).
-- **Waivers & Test Integrity (Tree-sitter, JS/TS/Rust/Python/Go):** `RMD-WVR-001` (suppression directives and agent-mode `WAIVER`), `RMD-TST-001` (`.skip`/`.only`/`#[ignore]`/`t.Skip`), `RMD-TST-002` (net reduction in tests or assertions), `RMD-TST-003` (tautological/empty tests), `RMD-TST-004` (fixed sleeps), `RMD-TST-005` (retries or inflated timeouts).
+- **Waivers & Test Integrity (Tree-sitter, JS/TS/Rust):** `RMD-WVR-001` (suppression directives and agent-mode `WAIVER`), `RMD-TST-001` (`.skip`/`.only`/`#[ignore]`), `RMD-TST-002` (net reduction in tests or assertions), `RMD-TST-003` (tautological/empty tests), `RMD-TST-004` (fixed sleeps), `RMD-TST-005` (retries or inflated timeouts).
 - **Correctness & Contracts:** `RMD-INT-001` (silent error swallowing), `RMD-INT-002` (unsafe panic, stub, or type escape), `RMD-INT-003` (conditional assertions), `RMD-CMT-001` (non-contract narrative comments — allows API docs, directives, headers, and `WHY:` / `INVARIANT:` / `SAFETY:` / `WARNING:` / `WAIVER(reason):`).
 
 ### `@judexlabs/remand-lint` (Oxlint + ESLint v9+)
@@ -149,21 +150,19 @@ The plugin connects to `remand mcp`, a stdio JSON-RPC 2.0 server exposing eight 
 
 ## Support Matrix
 
-| Stack                   | Detection Manifests / Extensions                                            | Managed Tool / Source                                      | Formatter        | Config Table         |
-| ----------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------- | -------------------- |
-| TypeScript / JavaScript | `package.json`, `tsconfig.json`, `.ts`/`.tsx`/`.js`/`.jsx`                  | Isolated npm (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`) | `oxfmt`          | `[languages.ts]`     |
-| Rust                    | `Cargo.toml`                                                                | System (`cargo clippy`)                                    | `cargo fmt`      | `[languages.rust]`   |
-| Python                  | `pyproject.toml`, `ruff.toml`, `.ruff.toml`, `requirements.txt`, `setup.py` | SHA-256 binary (`ruff`)                                    | `ruff format`    | `[languages.python]` |
-| Go                      | `go.mod`                                                                    | SHA-256 binary (`golangci-lint`) + system `gofmt`          | `gofmt`          | `[languages.go]`     |
-| Custom Languages        | `extensions` / `manifests` in `remand.toml`                                 | `system`, `binary` (SHA-256), or `npm` (exact semver)      | Optional command | `[languages.<id>]`   |
+| Stack                   | Detection Manifests / Extensions                                | Managed Tool / Source                                                                                                                                   | Formatter          | Config Table       |
+| ----------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------ |
+| TypeScript / JavaScript | `package.json`, `tsconfig.json`, `vite.config.*`, `.oxlintrc.*` | Native-first (`lint_command`/`fmt_command`, Vite+, `.oxlintrc.*`/`.oxfmtrc.*`) with isolated npm fallback (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`) | `vp fmt` / `oxfmt` | `[languages.ts]`   |
+| Rust                    | `Cargo.toml`                                                    | System (`cargo clippy`; dedupes `RMD-INT-002` when all 5 panic-escape lints are denied/forbidden)                                                       | `cargo fmt`        | `[languages.rust]` |
+| Custom Languages        | `extensions` / `manifests` in `remand.toml`                     | `system`, `binary` (SHA-256), or `npm` (exact semver)                                                                                                   | Optional command   | `[languages.<id>]` |
 
-Node.js (`>= 22.18.0`) is required only when an `npm`-backed language (`ts` or a custom `npm` tool) is active; pure Rust, Python, and Go repositories never require Node.js.
+Node.js (`>= 22.18.0`) is required only when an `npm`-backed language (`ts` or a custom `npm` tool) is active; pure Rust repositories never require Node.js. Built-in Go and Python support was removed in `0.4` — define custom `[languages.<id>]` packs if you need them.
 
 ## Roadmap
 
 - Homebrew, Scoop, and Winget packaging built on top of the GitHub Releases pipeline.
 - Expanded first-party custom language recipes built on `[languages.<id>]`.
-- Deeper cross-file AST guards for Rust, Python, and Go (matching `@judexlabs/remand-lint` helper tracing).
+- Deeper cross-file AST guards for Rust (matching `@judexlabs/remand-lint` helper tracing).
 - Custom org rule packs layered on top of `catalog/rules.json`.
 
 ## License

@@ -5,7 +5,7 @@ description: Use when editing code in a repository configured with Remand or `@j
 
 # Remand Verification Gate
 
-Remand is a standalone agent-first static lint, format, and integrity gate. It manages pinned tool engines (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `ruff`, `golangci-lint`) in an isolated user-level cache (`~/.remand/tools/`, overridable via `REMAND_TOOLS_DIR`), uses `remand.toml` (v2) as its sole configuration source, and layers diff-aware Tree-sitter integrity guards and unidirectional entropy ratchets across JS/TS, Rust, Python, Go, and declarative custom `[languages.*]` packs.
+Remand is a standalone agent-first static lint, format, and integrity gate for TypeScript/JavaScript, Rust, and declarative custom `[languages.*]` packs. It prefers repo-native JS/TS configs (`lint_command`/`fmt_command`, Vite+, `.oxlintrc.*`/`.oxfmtrc.*`) with `--print-config` guard deduplication, falls back to pinned engines (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`) in `~/.remand/tools/` (overridable via `REMAND_TOOLS_DIR`), deduplicates Rust `RMD-INT-002` when Clippy denies all five panic-escape lints, and layers diff-aware Tree-sitter integrity guards and unidirectional entropy ratchets configured in `remand.toml` (v2).
 
 ## Core Commands
 
@@ -57,7 +57,7 @@ Rules that escalate include `RMD-CFG-001` (locked config edited in agent mode), 
 
 In default `--mode agent`:
 
-- **Never add waivers or suppressions:** do not insert `WAIVER(reason):`, `oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `#[allow(...)]`, `# noqa`, `//nolint`, or coverage ignore comments.
-- **Never edit locked config files:** leave `remand.toml`, `tsconfig*.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`, and `.github/workflows/*` untouched. Only strict downward edits inside `[ratchet.*]` (via `remand ratchet sync`) are allowed.
+- **Never add waivers or suppressions:** do not insert `WAIVER(reason):`, `oxlint-disable`, `eslint-disable`, `@ts-expect-error`, `#[allow(...)]`, or coverage ignore comments.
+- **Never edit locked config files:** leave `remand.toml`, `tsconfig*.json`, `Cargo.toml`, and `.github/workflows/*` untouched. Only strict downward edits inside `[ratchet.*]` (via `remand ratchet sync`) are allowed.
 - **Never disable languages or run `remand ratchet snapshot` in agent mode:** `snapshot` exits `2` (`RMD-CFG-001`) because only humans may raise or create ratchet baselines.
 - **Never skip, focus, or weaken tests** (`.skip`, `.only`, `#[ignore]`, retries, inflated timeouts, or fixed wall-clock sleeps). Fix the underlying code or deterministic synchronization instead.

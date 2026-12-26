@@ -70,7 +70,7 @@ remand explain RMD-TST-004
 ```
 
 <Aside type="tip" title="Managed tool cache & Node.js">
-  Remand provisions pinned `oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `ruff`, and `golangci-lint` into `~/.remand/tools/` (override with `REMAND_TOOLS_DIR`). Use `remand tools sync` to prewarm caches for offline/CI runs, and pass `--offline` (or set `REMAND_OFFLINE=1`) to forbid network downloads. Node.js (`>= 22.18.0`) is required only when an `npm`-backed stack (`ts` or a custom `npm` tool) is active; pure Rust, Python, and Go repos never require Node.js.
+  When no native JS/TS config is found (or `source = "managed"`), Remand provisions pinned `oxlint`, `oxfmt`, and `@judexlabs/remand-lint` into `~/.remand/tools/` (override with `REMAND_TOOLS_DIR`). Use `remand tools sync` to prewarm caches for offline/CI runs, and pass `--offline` (or set `REMAND_OFFLINE=1`) to forbid network downloads. Node.js (`>= 22.18.0`) is required only when an `npm`-backed stack (`ts` or a custom `npm` tool) is active; pure Rust repos never require Node.js.
 </Aside>
 
 ## Next Steps

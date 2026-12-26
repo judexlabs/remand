@@ -12,8 +12,6 @@ Remand 通过两项确定性机制防止编码 Agent 削弱校验规则或让存
 - `remand.toml`
 - `tsconfig*.json`
 - `Cargo.toml`
-- `pyproject.toml`
-- `go.mod`
 - `.github/workflows/*`
 
 任何未经授权的修改都会触发 `RMD-CFG-001`（`ESCALATE_TO_HUMAN`，退出码 `2`）。启用 `allow_ratchet_shrink_in_agent_mode = true` 时，对 `remand.toml` 的唯一合法修改是对 `[ratchet.*]` 内已有键执行严格向下收缩或移除（通常由 `remand ratchet sync` 完成）。
