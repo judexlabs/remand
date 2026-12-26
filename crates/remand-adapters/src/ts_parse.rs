@@ -22,15 +22,16 @@ pub(crate) fn parse_fmt_check_output(
     for line in stdout.lines().chain(stderr.lines()) {
         let trimmed = line.trim();
         let path_like = trimmed.strip_prefix("Would reformat: ").or_else(|| {
-            if extensions.iter().any(|ext| trimmed.ends_with(ext)) && !trimmed.contains(' ') {
-                Some(trimmed)
+            let candidate = strip_trailing_duration(trimmed);
+            if extensions.iter().any(|ext| candidate.ends_with(ext)) && !candidate.contains(' ') {
+                Some(candidate)
             } else {
                 None
             }
         });
         if let Some(file) = path_like {
             let norm = normalize_diag_path(file, stack_root, scope);
-            diags.push(format_diagnostic(tool, &norm, 1, "oxfmt"));
+            diags.push(format_diagnostic(tool, &norm, 1, tool));
         }
     }
     if diags.is_empty() {
@@ -44,6 +45,45 @@ pub(crate) fn parse_fmt_check_output(
         ));
     }
     diags
+}
+
+fn strip_trailing_duration(line: &str) -> &str {
+    let Some(without_close) = line.strip_suffix(')') else {
+        return line;
+    };
+    let Some((candidate, duration)) = without_close.rsplit_once(" (") else {
+        return line;
+    };
+    if is_duration_token(duration) {
+        candidate
+    } else {
+        line
+    }
+}
+
+fn is_duration_token(token: &str) -> bool {
+    const UNITS: &[&str] = &["ns", "us", "µs", "μs", "ms", "s"];
+    let Some(num) = UNITS.iter().find_map(|unit| token.strip_suffix(unit)) else {
+        return false;
+    };
+    if num.is_empty() {
+        return false;
+    }
+    let mut saw_digit = false;
+    let mut dots = 0usize;
+    for b in num.bytes() {
+        if b.is_ascii_digit() {
+            saw_digit = true;
+        } else if b == b'.' {
+            dots += 1;
+            if dots > 1 {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    }
+    saw_digit
 }
 
 #[derive(Deserialize)]
@@ -234,5 +274,59 @@ mod tests {
         assert_eq!(diags[1].rule_id, "RMD-TS-002");
         assert_eq!(diags[1].summary, "Avoid fixed sleep.");
         assert!(!diags[1].summary.contains("Why:"));
+    }
+
+    #[test]
+    fn parse_fmt_check_output_handles_vp_fmt_duration_lines() {
+        let stdout = concat!(
+            "Checking formatting...\n",
+            "scratch-fmt.ts (3ms)\n",
+            "apps/web/src/a.tsx (12.4ms)\n",
+            "Format issues found in above 2 files. Run without `--check` to fix.\n",
+            "Finished in 17ms on 2 files using 8 threads.\n",
+        );
+        let diags = parse_fmt_check_output(
+            "vp fmt",
+            stdout,
+            "",
+            1,
+            Path::new("/repo"),
+            ".",
+            &[".ts", ".tsx"],
+        );
+        assert_eq!(diags.len(), 2);
+        assert_eq!(diags[0].rule_id, "vp fmt/format");
+        assert_eq!(diags[0].file, "scratch-fmt.ts");
+        assert!(diags[0].fix.contains("vp fmt"));
+        assert_eq!(diags[1].rule_id, "vp fmt/format");
+        assert_eq!(diags[1].file, "apps/web/src/a.tsx");
+        assert!(diags[1].fix.contains("vp fmt"));
+    }
+
+    #[test]
+    fn parse_fmt_check_output_handles_would_reformat_and_bare_paths() {
+        let stdout = "Would reformat: src/a.ts\nsrc/b.ts\n";
+        let diags =
+            parse_fmt_check_output("oxfmt", stdout, "", 1, Path::new("/repo"), ".", &[".ts"]);
+        assert_eq!(diags.len(), 2);
+        assert_eq!(diags[0].rule_id, "oxfmt/format");
+        assert_eq!(diags[0].file, "src/a.ts");
+        assert_eq!(diags[1].rule_id, "oxfmt/format");
+        assert_eq!(diags[1].file, "src/b.ts");
+    }
+
+    #[test]
+    fn parse_fmt_check_output_falls_back_to_crash_on_unmatched_error() {
+        let diags = parse_fmt_check_output(
+            "vp fmt",
+            "",
+            "error: invalid formatter configuration",
+            2,
+            Path::new("/repo"),
+            ".",
+            &[".ts"],
+        );
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].rule_id, "adapter/vp fmt/crash");
     }
 }

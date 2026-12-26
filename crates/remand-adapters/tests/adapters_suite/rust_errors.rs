@@ -260,3 +260,76 @@ fn non_json_tool_crash_emits_blocking_diagnostic_never_silently_passes() {
             .any(|d| d.summary.contains("101") && d.summary.contains("cargo"))
     );
 }
+
+#[test]
+fn rust_dedupe_keeps_suppression_on_denied_clippy_but_not_on_compile_error() {
+    let tmp = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    let cache_root = root.join(".fake-tools");
+    write_file(
+        root,
+        "Cargo.toml",
+        concat!(
+            "[package]\nname = \"demo\"\nedition = \"2024\"\n\n",
+            "[lints.clippy]\n",
+            "unwrap_used = \"deny\"\n",
+            "expect_used = \"deny\"\n",
+            "todo = \"deny\"\n",
+            "unimplemented = \"deny\"\n",
+            "dbg_macro = \"deny\"\n",
+        ),
+    );
+    let stack = DetectedStack {
+        language: "rust".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+    };
+
+    let denied_ndjson = concat!(
+        r#"{"reason":"compiler-message","message":{"message":"used `unwrap()`","code":{"code":"clippy::unwrap_used"},"level":"error","spans":[{"file_name":"src/lib.rs","is_primary":true,"line_start":1,"column_start":1,"line_end":1,"column_end":5,"suggested_replacement":null}],"children":[]}}"#,
+        "\n",
+    );
+    let denied_adapter = RustAdapter::with_runner_and_tools(
+        FakeRunner::new(
+            &["cargo"],
+            vec![Ok(CommandOutput {
+                status: 101,
+                stdout: denied_ndjson.to_owned(),
+                stderr: String::new(),
+            })],
+        ),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let denied_out = denied_adapter.lint(&stack, &RemandConfig::default(), &opts(root));
+    assert!(
+        denied_out
+            .suppressed_guard_rules_by_stack
+            .get(&("rust".to_owned(), ".".to_owned()))
+            .is_some_and(|s| s.contains("RMD-INT-002")),
+        "denied clippy lint exiting 101 should keep RMD-INT-002 suppressed"
+    );
+
+    let compile_err_ndjson = concat!(
+        r#"{"reason":"compiler-message","message":{"message":"cannot find value `x` in this scope","code":{"code":"E0425"},"level":"error","spans":[{"file_name":"src/lib.rs","is_primary":true,"line_start":1,"column_start":1,"line_end":1,"column_end":2,"suggested_replacement":null}],"children":[]}}"#,
+        "\n",
+    );
+    let err_adapter = RustAdapter::with_runner_and_tools(
+        FakeRunner::new(
+            &["cargo"],
+            vec![Ok(CommandOutput {
+                status: 101,
+                stdout: compile_err_ndjson.to_owned(),
+                stderr: String::new(),
+            })],
+        ),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let err_out = err_adapter.lint(&stack, &RemandConfig::default(), &opts(root));
+    assert!(
+        err_out.suppressed_guard_rules_by_stack.is_empty(),
+        "rustc E0425 compile error must not suppress RMD-INT-002"
+    );
+}

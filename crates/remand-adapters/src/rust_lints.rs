@@ -11,6 +11,19 @@ const REQUIRED_PANIC_LINTS: &[&str] = &[
     "dbg_macro",
 ];
 
+const CLIPPY_GROUPS: &[&str] = &[
+    "all",
+    "restriction",
+    "pedantic",
+    "nursery",
+    "cargo",
+    "complexity",
+    "correctness",
+    "perf",
+    "style",
+    "suspicious",
+];
+
 const SKIPPED_DIRS: &[&str] = &["target", "node_modules", ".git", ".remand"];
 
 pub(crate) fn clippy_denies_panic_escapes(stack_root: &Path) -> bool {
@@ -72,6 +85,9 @@ pub(crate) fn clippy_denies_panic_escapes(stack_root: &Path) -> bool {
         let Some(doc) = read_manifest(path) else {
             return false;
         };
+        if doc.get("workspace").is_some_and(Value::is_table) {
+            return false;
+        }
         if !check_package_manifest(&doc, workspace_clippy, &mut package_count) {
             return false;
         }
@@ -116,19 +132,43 @@ fn check_package_manifest(
     let Some(clippy) = effective_clippy else {
         return false;
     };
-    REQUIRED_PANIC_LINTS
-        .iter()
-        .all(|lint| clippy.get(*lint).is_some_and(is_denied_or_forbidden))
+    let mut max_weak_group_priority: Option<i64> = None;
+    for group in CLIPPY_GROUPS {
+        let Some(val) = clippy.get(*group) else {
+            continue;
+        };
+        let Some((level, prio)) = parse_lint_entry(val) else {
+            return false;
+        };
+        if !matches!(level, "deny" | "forbid") {
+            max_weak_group_priority =
+                Some(max_weak_group_priority.map_or(prio, |cur| cur.max(prio)));
+        }
+    }
+    REQUIRED_PANIC_LINTS.iter().all(|lint| {
+        let Some(val) = clippy.get(*lint) else {
+            return false;
+        };
+        let Some((level, prio)) = parse_lint_entry(val) else {
+            return false;
+        };
+        matches!(level, "deny" | "forbid")
+            && max_weak_group_priority.is_none_or(|weak_prio| prio > weak_prio)
+    })
 }
 
-fn is_denied_or_forbidden(val: &Value) -> bool {
+fn parse_lint_entry(val: &Value) -> Option<(&str, i64)> {
     match val {
-        Value::String(level) => matches!(level.as_str(), "deny" | "forbid"),
-        Value::Table(map) => map
-            .get("level")
-            .and_then(Value::as_str)
-            .is_some_and(|level| matches!(level, "deny" | "forbid")),
-        _ => false,
+        Value::String(level) => Some((level.as_str(), 0)),
+        Value::Table(map) => {
+            let level = map.get("level").and_then(Value::as_str)?;
+            let prio = match map.get("priority") {
+                None => 0,
+                Some(p) => p.as_integer()?,
+            };
+            Some((level, prio))
+        }
+        _ => None,
     }
 }
 
@@ -255,5 +295,105 @@ dbg_macro = "deny"
 "#,
         );
         assert!(clippy_denies_panic_escapes(tmp.path()));
+    }
+
+    #[test]
+    fn priority_and_nested_workspace_rules_are_enforced() {
+        let ok_prio = match tempfile::tempdir() {
+            Ok(d) => d,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        write_manifest(
+            ok_prio.path(),
+            "Cargo.toml",
+            r#"
+[package]
+name = "ok-prio"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+"#,
+        );
+        assert!(clippy_denies_panic_escapes(ok_prio.path()));
+
+        let lower_prio = match tempfile::tempdir() {
+            Ok(d) => d,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        write_manifest(
+            lower_prio.path(),
+            "Cargo.toml",
+            r#"
+[package]
+name = "lower-prio"
+
+[lints.clippy]
+restriction = { level = "allow", priority = -1 }
+unwrap_used = { level = "deny", priority = -2 }
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+"#,
+        );
+        assert!(!clippy_denies_panic_escapes(lower_prio.path()));
+
+        let equal_prio = match tempfile::tempdir() {
+            Ok(d) => d,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        write_manifest(
+            equal_prio.path(),
+            "Cargo.toml",
+            r#"
+[package]
+name = "equal-prio"
+
+[lints.clippy]
+restriction = { level = "allow", priority = 0 }
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+"#,
+        );
+        assert!(!clippy_denies_panic_escapes(equal_prio.path()));
+
+        let nested_ws = match tempfile::tempdir() {
+            Ok(d) => d,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        write_manifest(
+            nested_ws.path(),
+            "Cargo.toml",
+            r#"
+[workspace]
+members = ["crates/a"]
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+"#,
+        );
+        write_manifest(
+            nested_ws.path(),
+            "crates/a/Cargo.toml",
+            "[package]\nname = \"a\"\n\n[lints]\nworkspace = true\n",
+        );
+        write_manifest(
+            nested_ws.path(),
+            "sub/Cargo.toml",
+            "[workspace]\nmembers = []\n",
+        );
+        assert!(!clippy_denies_panic_escapes(nested_ws.path()));
     }
 }

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
+use ignore::WalkBuilder;
 use remand_core::config::RemandConfig;
 use remand_core::diagnostic::Diagnostic;
 use remand_core::progress::{ProgressEvent, ProgressReporter};
@@ -9,11 +10,28 @@ use serde_json::Value;
 use crate::ephemeral::{
     compute_suppressed_guard_rules, contract_comments_parity_holds, is_rule_enabled_error,
 };
-use crate::process::{CommandRunner, CommandSpec, chunk_paths_for_argv, tool_crash_diagnostic};
+use crate::process::{
+    CommandRunner, CommandSpec, chunk_paths_for_argv, path_to_posix, tool_crash_diagnostic,
+};
 use crate::stream::run_spec_logged;
 use crate::ts_parse::{parse_fmt_check_output, parse_oxlint_json};
 use crate::ts_source::oxlint_ignore_patterns_for_scope;
-use crate::{AdapterCheckOutput, AdapterRunOptions, DetectedStack, MAX_ARGV_BYTES};
+use crate::{
+    AdapterCheckOutput, AdapterRunOptions, DetectedStack, MAX_ARGV_BYTES, build_ignore_set,
+};
+
+const NESTED_OXLINT_CONFIG_FILES: &[&str] = &[
+    ".oxlintrc.json",
+    ".oxlintrc.jsonc",
+    "oxlint.config.ts",
+    "oxlint.config.mts",
+    "oxlint.config.cts",
+    "oxlint.config.js",
+    "oxlint.config.mjs",
+    "oxlint.config.cjs",
+];
+
+const SKIPPED_DIRS: &[&str] = &[".git", ".remand", "node_modules", "target", "dist", "build"];
 
 pub(crate) struct NativeCommand<'a> {
     pub program: &'a Path,
@@ -110,7 +128,7 @@ pub(crate) fn run_native_lint<R: CommandRunner>(
     }
 
     let mut suppressed_guard_rules_by_stack = BTreeMap::new();
-    if all_clean {
+    if all_clean && !opts.fix && !has_nested_oxlint_config(&stack.root, opts.repo_root, config) {
         let mut print_args = cmd.prefix_args.to_vec();
         print_args.push("--print-config".to_owned());
         let print_spec = CommandSpec {
@@ -227,6 +245,58 @@ pub(crate) fn suppressed_from_print_config(stdout: &str, config: &RemandConfig) 
         suppressed.remove("RMD-CMT-001");
     }
     suppressed
+}
+
+fn has_nested_oxlint_config(stack_root: &Path, repo_root: &Path, config: &RemandConfig) -> bool {
+    let ignore_set = build_ignore_set(&config.ignore.paths);
+    let mut walker = WalkBuilder::new(stack_root);
+    walker
+        .hidden(false)
+        .parents(false)
+        .ignore(true)
+        .git_ignore(true)
+        .git_exclude(true)
+        .git_global(false)
+        .require_git(false);
+
+    walker.filter_entry(|entry| {
+        if entry.depth() == 0 {
+            return true;
+        }
+        if !entry.file_type().is_some_and(|ft| ft.is_dir()) {
+            return true;
+        }
+        let Some(name) = entry.file_name().to_str() else {
+            return true;
+        };
+        !SKIPPED_DIRS.contains(&name)
+    });
+
+    for result in walker.build() {
+        let Ok(entry) = result else {
+            return true;
+        };
+        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+            continue;
+        }
+        if entry.path().parent() == Some(stack_root) {
+            continue;
+        }
+        let Some(file_name) = entry.file_name().to_str() else {
+            continue;
+        };
+        if !NESTED_OXLINT_CONFIG_FILES.contains(&file_name) {
+            continue;
+        }
+        if let Ok(rel) = entry.path().strip_prefix(repo_root)
+            && ignore_set.is_match(path_to_posix(rel))
+        {
+            continue;
+        }
+        return true;
+    }
+
+    false
 }
 
 #[cfg(test)]

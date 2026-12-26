@@ -15,7 +15,7 @@ const INSTALL_SCRIPT_URL =
 const CLI_CHANGELOG_URL = 'https://github.com/judexlabs/remand/blob/release/CHANGELOG.md';
 const LINT_CHANGELOG_URL =
   'https://github.com/judexlabs/remand/blob/release/packages/remand-lint/CHANGELOG.md';
-const SUPPORTED_STACKS = ['ts-js', 'rust', 'python', 'go'] as const;
+const SUPPORTED_STACKS = ['ts-js', 'rust'] as const;
 
 const ENUM_COMMANDS_START = /^\s*pub\s+enum\s+Commands\s*\{\s*$/;
 const ENUM_VARIANT_PATTERN = /^\s*([A-Z][A-Za-z0-9]*)\s*(?:\([^)]*\)|\{[^}]*\})?\s*,?\s*$/;
@@ -64,7 +64,7 @@ export interface RemandManifestV1 {
   rules: RemandManifestRuleV1[];
   cliSubcommands: string[];
   mcpTools: RemandManifestToolV1[];
-  supportedStacks: readonly ['ts-js', 'rust', 'python', 'go'];
+  supportedStacks: readonly ['ts-js', 'rust'];
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

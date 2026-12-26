@@ -137,7 +137,7 @@ describe('buildRemandManifest', () => {
       expect(tool.description.trim().length).toBeGreaterThan(0);
     }
 
-    expect(manifest.supportedStacks).toEqual(['ts-js', 'rust', 'python', 'go']);
+    expect(manifest.supportedStacks).toEqual(['ts-js', 'rust']);
 
     const serialized = canonicalizeJson(manifest);
     // WHY: Construct needles dynamically so the repository hygiene scan does not match this test.

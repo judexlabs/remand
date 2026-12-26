@@ -7,7 +7,7 @@ use crate::DetectedStack;
 use crate::process::CommandRunner;
 use crate::tools::ToolResolution;
 
-const VITE_CONFIG_FILES: &[&str] = &[
+pub(crate) const VITE_CONFIG_FILES: &[&str] = &[
     "vite.config.ts",
     "vite.config.mts",
     "vite.config.cts",
@@ -16,7 +16,8 @@ const VITE_CONFIG_FILES: &[&str] = &[
     "vite.config.cjs",
 ];
 
-const OXLINT_CONFIG_FILES: &[&str] = &[".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"];
+pub(crate) const OXLINT_CONFIG_FILES: &[&str] =
+    &[".oxlintrc.json", ".oxlintrc.jsonc", "oxlint.config.ts"];
 const OXFMT_CONFIG_FILES: &[&str] = &[".oxfmtrc.json", ".oxfmtrc.jsonc"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

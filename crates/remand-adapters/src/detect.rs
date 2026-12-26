@@ -6,6 +6,7 @@ use ignore::WalkBuilder;
 use remand_core::config::{RemandConfig, Toggle};
 
 use crate::process::path_to_posix;
+use crate::ts_source::{OXLINT_CONFIG_FILES, VITE_CONFIG_FILES};
 
 const SKIPPED_DIRS: &[&str] = &[
     ".git",
@@ -225,7 +226,8 @@ fn manifest_languages(file_name: &str) -> Vec<&'static str> {
     let mut langs = Vec::new();
     if file_name == "package.json"
         || file_name == "tsconfig.json"
-        || file_name.starts_with("vite.config.")
+        || VITE_CONFIG_FILES.contains(&file_name)
+        || OXLINT_CONFIG_FILES.contains(&file_name)
     {
         langs.push("ts");
     }
@@ -389,5 +391,29 @@ mod tests {
             panic!("mkdir failed: {err}");
         }
         assert!(!has_ancestor_node_modules(&outside, &repo_root));
+    }
+
+    #[test]
+    fn detect_stacks_accepts_oxlintrc_and_rejects_vite_config_backup() {
+        let tmp = match tempfile::tempdir() {
+            Ok(dir) => dir,
+            Err(err) => panic!("tempdir failed: {err}"),
+        };
+        let root = tmp.path();
+        write_fixture(root, "backup/vite.config.ts.bak", "export default {};\n");
+        let after_bak = detect_stacks(root, &RemandConfig::default());
+        assert!(
+            !after_bak.iter().any(|s| s.language == "ts"),
+            "vite.config.ts.bak must not trigger ts detection: {after_bak:?}"
+        );
+
+        write_fixture(root, "ox-only/.oxlintrc.json", "{}\n");
+        let after_oxlintrc = detect_stacks(root, &RemandConfig::default());
+        assert!(
+            after_oxlintrc
+                .iter()
+                .any(|s| s.language == "ts" && s.scope == "ox-only"),
+            "expected .oxlintrc.json to trigger ts detection: {after_oxlintrc:?}"
+        );
     }
 }

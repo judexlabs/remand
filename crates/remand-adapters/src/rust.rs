@@ -265,7 +265,8 @@ impl<R: CommandRunner, P: ToolProvisioner> LanguageAdapter for RustAdapter<R, P>
                 } else {
                     match parse_clippy_json(&out.stdout, &stack.root, &stack.scope) {
                         Ok(list) if !list.is_empty() || out.status == 0 => {
-                            all_clean = true;
+                            all_clean = out.status == 0
+                                || !list.iter().any(|d| is_rustc_compile_error(&d.rule_id));
                             list
                         }
                         Ok(_) => vec![tool_crash_diagnostic(
@@ -357,4 +358,11 @@ fn is_cargo_workspace(root: &Path) -> bool {
             trimmed == "[workspace]" || trimmed.starts_with("[workspace.")
         })
     })
+}
+
+fn is_rustc_compile_error(rule_id: &str) -> bool {
+    rule_id == "rustc"
+        || (rule_id.len() == 5
+            && rule_id.starts_with('E')
+            && rule_id[1..].bytes().all(|b| b.is_ascii_digit()))
 }

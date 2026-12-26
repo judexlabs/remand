@@ -206,3 +206,96 @@ fn managed_override_and_missing_native_config_behave_explicitly() {
     assert_eq!(out.diagnostics.len(), 1);
     assert_eq!(out.diagnostics[0].rule_id, "RMD-ENV-001");
 }
+
+#[test]
+fn nested_oxlint_config_disables_suppression_but_nested_vite_config_does_not() {
+    let tmp = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    let cache_root = root.join(".fake-tools");
+    write_file(
+        root,
+        "package.json",
+        r#"{"name":"vp-mono","devDependencies":{"vite-plus":"^1.0.0"}}"#,
+    );
+    write_file(root, "vite.config.ts", "export default {};\n");
+    write_file(root, "apps/site/vite.config.ts", "export default {};\n");
+    write_file(root, "src/index.ts", "export const x = 1;\n");
+    write_file(root, "node_modules/.bin/vp", "#!/bin/sh\n");
+
+    let stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+    };
+    let cfg = RemandConfig::default();
+    let print_config = r#"{"rules":{"remand-lint/no-fixed-sleep":"deny"}}"#;
+
+    let with_nested_vite = TsAdapter::with_runner_and_tools(
+        FakeRunner::new(
+            &[],
+            vec![ok_out(r#"{"diagnostics":[]}"#), ok_out(print_config)],
+        ),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let out_vite = with_nested_vite.lint(&stack, &cfg, &opts(root));
+    assert!(
+        out_vite
+            .suppressed_guard_rules_by_stack
+            .get(&("ts".to_owned(), ".".to_owned()))
+            .is_some_and(|s| s.contains("RMD-TST-004")),
+        "nested vite.config.ts alone must not disable root suppression"
+    );
+    assert_eq!(with_nested_vite.runner().recorded_calls().len(), 2);
+
+    write_file(root, "packages/sub/.oxlintrc.json", r#"{"rules":{}}"#);
+    let with_nested_ox = TsAdapter::with_runner_and_tools(
+        FakeRunner::new(&[], vec![ok_out(r#"{"diagnostics":[]}"#)]),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let out_ox = with_nested_ox.lint(&stack, &cfg, &opts(root));
+    assert!(
+        out_ox.suppressed_guard_rules_by_stack.is_empty(),
+        "nested .oxlintrc.json must disable guard suppression"
+    );
+    let ox_calls = with_nested_ox.runner().recorded_calls();
+    assert_eq!(ox_calls.len(), 1);
+    assert!(!ox_calls[0].args.contains(&"--print-config".to_owned()));
+}
+
+#[test]
+fn native_ts_lint_skips_print_config_on_fix_pass() {
+    let tmp = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(err) => panic!("tempdir failed: {err}"),
+    };
+    let root = tmp.path();
+    let cache_root = root.join(".fake-tools");
+    write_file(
+        root,
+        "package.json",
+        r#"{"name":"vp-app","devDependencies":{"vite-plus":"^1.0.0"}}"#,
+    );
+    write_file(root, "vite.config.ts", "export default {};\n");
+    write_file(root, "src/index.ts", "export const x = 1;\n");
+    write_file(root, "node_modules/.bin/vp", "#!/bin/sh\n");
+
+    let stack = DetectedStack {
+        language: "ts".to_owned(),
+        root: root.to_path_buf(),
+        scope: ".".to_owned(),
+    };
+    let adapter = TsAdapter::with_runner_and_tools(
+        FakeRunner::new(&[], vec![ok_out(r#"{"diagnostics":[]}"#)]),
+        FakeToolProvisioner::with_defaults(&cache_root),
+    );
+    let mut fix_opts = opts(root);
+    fix_opts.fix = true;
+    let out = adapter.lint(&stack, &RemandConfig::default(), &fix_opts);
+    assert!(out.suppressed_guard_rules_by_stack.is_empty());
+    let calls = adapter.runner().recorded_calls();
+    assert_eq!(calls.len(), 1);
+    assert!(!calls[0].args.contains(&"--print-config".to_owned()));
+}

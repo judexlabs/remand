@@ -36,39 +36,9 @@ max_files_per_dir = 20
 
 [languages.ts]
 enabled = true
-preset = "all"
-type_aware = "auto"
-type_check = "auto"
+source = "auto"
 fmt = true
 fmt_web_assets = false
-
-[languages.ts.fmt_options]
-single_quote = true
-semi = true
-print_width = 100
-tab_width = 2
-trailing_comma = "all"
-sort_package_json = true
-
-[[languages.ts.overrides]]
-files = ["packages/remand-lint/src/index.ts"]
-rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
-
-[[languages.ts.overrides]]
-files = ["packages/remand-lint/src/lib/comments.ts"]
-rules = { "remand-lint/max-exports-per-module" = ["error", { max = 11 }] }
-
-[[languages.ts.overrides]]
-files = ["packages/remand-lint/src/lib/rule-utils.ts"]
-rules = { "remand-lint/max-exports-per-module" = ["error", { max = 24 }] }
-
-[[languages.ts.overrides]]
-files = ["tools/release/src/release-io.ts"]
-rules = { "remand-lint/max-exports-per-module" = ["error", { max = 11 }] }
-
-[[languages.ts.overrides]]
-files = ["tools/release/src/semver.ts"]
-rules = { "remand-lint/max-exports-per-module" = ["error", { max = 7 }] }
 
 [languages.rust]
 enabled = true
