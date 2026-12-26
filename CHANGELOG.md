@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.3.0](https://github.com/judexlabs/remand/compare/remand@0.2.0...remand@0.3.0) - 2026-12-26
+
+### Features
+
+- **cli:** Add live progress reporting and speed up large-repo checks ([8ff3e89](https://github.com/judexlabs/remand/commit/8ff3e89b447e1abdccbd785e43216413c3fed872))
+
 ## [0.2.0](https://github.com/judexlabs/remand/compare/remand@0.1.0...remand@0.2.0) - 2026-12-26
 
 ### Bug Fixes

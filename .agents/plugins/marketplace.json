@@ -1,6 +1,6 @@
 {
   "name": "remand",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "MIT",
   "homepage": "https://github.com/judexlabs/remand",
   "repository": "https://github.com/judexlabs/remand",
@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "remand",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "source": {
         "source": "local",
         "path": "./plugins/remand"
