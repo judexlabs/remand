@@ -1,6 +1,23 @@
-# Remand
-
-**The standalone agent-first static lint, format, and integrity gate.**
+<div align="center">
+  <a href="https://judexlabs.com/remand">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/judexlabs/.github/release/brand/judex-mark-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/judexlabs/.github/release/brand/judex-mark-light.svg" />
+      <img alt="Remand" src="https://raw.githubusercontent.com/judexlabs/.github/release/brand/judex-mark-light.svg" width="48" height="48" />
+    </picture>
+  </a>
+  <h1>Remand</h1>
+  <p><strong>The standalone agent-first static lint, format, and integrity gate.</strong></p>
+  <p>
+    <a href="https://judexlabs.com/remand">Overview</a> &#183;
+    <a href="https://judexlabs.com/docs/remand">Docs</a> &#183;
+    <a href="https://judexlabs.com/docs/remand/rules">Rules</a> &#183;
+    <a href="https://github.com/judexlabs/remand/releases">Releases</a> &#183;
+    <a href="https://crates.io/crates/remand-cli">crates.io</a> &#183;
+    <a href="https://www.npmjs.com/package/@judexlabs/remand-lint">npm (@judexlabs/remand-lint)</a> &#183;
+    <a href="https://github.com/orgs/judexlabs/discussions">Discussions</a>
+  </p>
+</div>
 
 Remand manages pinned lint and format engines (`oxlint`, `oxfmt`, `@judexlabs/remand-lint`, `ruff`, `golangci-lint`) in an isolated user-level cache (`~/.remand/tools/`), configures everything from a single `remand.toml` (v2), and layers diff-aware Tree-sitter anti-cheat guards, unidirectional entropy ratchets, and an eight-tool MCP server built for coding agents, humans, and CI.
 
@@ -152,3 +169,15 @@ Node.js (`>= 22.18.0`) is required only when an `npm`-backed language (`ts` or a
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+---
+
+<p align="center">
+  <strong>Judex Labs Ecosystem:</strong>
+  <a href="https://judexlabs.com">judexlabs.com</a> &#183;
+  <a href="https://github.com/judexlabs/docket">docket</a> &#183;
+  <a href="https://github.com/judexlabs/remand">remand</a> &#183;
+  <a href="https://github.com/judexlabs/inquest-mcp">inquest-mcp</a> &#183;
+  <a href="https://github.com/judexlabs/rubric">rubric</a> &#183;
+  <a href="https://github.com/judexlabs/website">website</a>
+</p>
