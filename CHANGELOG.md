@@ -2,6 +2,38 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.2.0](https://github.com/judexlabs/remand/compare/remand@0.1.0...remand@0.2.0) - 2026-12-26
+
+### Bug Fixes
+
+- **adapters:** Wire managed tsgolint path and ephemeral oxlint scoping ([6bf41b4](https://github.com/judexlabs/remand/commit/6bf41b43ca3de1ecc6ad5918857d0ecffd80d3a6))
+- **adapters:** Switch ureq TLS backend to ring to drop aws-lc-sys and cmake ([443ab28](https://github.com/judexlabs/remand/commit/443ab283921ad153151652b3c6e9269da27ec519))
+- **cli:** Hash post-format tree and block fix on any config-lock violation ([8ec7b5a](https://github.com/judexlabs/remand/commit/8ec7b5a4b12ce4f7dbfe12a2294a8ebb42c1b4dd))
+- **adapters:** Handle manifest-only custom languages and keep custom tests under 500 lines ([d5409ae](https://github.com/judexlabs/remand/commit/d5409aec5e08e676dad928119e737a9c70039e04))
+- **adapters:** Respect monorepo gitignores, cap Windows argv, and default missing Rust edition to 2015 ([b5f297f](https://github.com/judexlabs/remand/commit/b5f297f2db84e7f322d7848c40f9e39ab9012a3e))
+- **adapters:** Reject non-leading parent traversal in archive link targets and fix zip symlink fixtures ([316e5cc](https://github.com/judexlabs/remand/commit/316e5cc52905f1b2183255da51c73b21f002f988))
+- **adapters:** Block chained symlink escapes, prefer Windows .exe/.cmd shims, and guard cache clean ([6aa9197](https://github.com/judexlabs/remand/commit/6aa9197dabacb67ac35e98b7b5371968772bcbcd))
+- **core:** Strictly validate exact semver prerelease, build metadata, and leading zeros ([ace1340](https://github.com/judexlabs/remand/commit/ace1340153ddf480c80fcb24de5dca4a5bfc2e0c))
+- **remand-lint:** Eliminate false positives in sleep, silent-catch, and vitest pragmas ([de1d07e](https://github.com/judexlabs/remand/commit/de1d07ed81776a1881f12546e42142ff8d5abb5f))
+
+### Documentation
+
+- **remand:** Align plugin, release manifest tests, adversarial suite, and repo config with v2 ([3dafcc3](https://github.com/judexlabs/remand/commit/3dafcc3a8dc03be71016e34ace964aedda7b3d7c))
+
+### Features
+
+- **mcp:** Add remand_lint, remand_tools_status, remand_fmt, and remand_fix tools ([20fa8b5](https://github.com/judexlabs/remand/commit/20fa8b58b5a98b62959f8380b132177f47ddaef1))
+- **cli:** Add lint and tools subcommands, remove test receipts, and default to agent mode ([a213de8](https://github.com/judexlabs/remand/commit/a213de8b13eb9397a532e9c7832401e9c92f2bf8))
+- **adapters:** Add declarative custom language adapter with SARIF/JSON/regex/exit-code parsers ([306e680](https://github.com/judexlabs/remand/commit/306e68090347b101db20417290e3db26f45efd4a))
+- **adapters:** Add isolated multi-source managed tool cache with SHA-256 and lockfile integrity ([e76f89d](https://github.com/judexlabs/remand/commit/e76f89d1d67a0960a91eba4e8d80c3b3808a115b))
+- **release:** Add RemandManifestV1 generator and CLI/MCP parity test ([28f6baf](https://github.com/judexlabs/remand/commit/28f6baf9d6dbf1cc80830af6ad499d1a6ca50fc6))
+
+### Refactoring
+
+- **adapters:** Drive built-in static adapters from managed tools and ephemeral configs ([a98c8b3](https://github.com/judexlabs/remand/commit/a98c8b3d50499e563132c803355b3be903e045ee))
+- **adapters:** Replace external config scraping with deterministic ephemeral configs and custom detection ([3e54265](https://github.com/judexlabs/remand/commit/3e54265ff6e59606fd55f3fbe76956e42b6e9731))
+- **core:** Introduce config v2, remove evidence receipts, and trim rule catalog to 31 rules ([dc70098](https://github.com/judexlabs/remand/commit/dc700984a4878b71e2c416434181f93c1dd9749b))
+
 ## [0.1.0] - 2026-12-22
 
 ### Bug Fixes

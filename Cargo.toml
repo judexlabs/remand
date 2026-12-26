@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -26,9 +26,9 @@ dbg_macro = "deny"
 let_underscore_must_use = "deny"
 
 [workspace.dependencies]
-remand-core = { version = "0.1.0", path = "crates/remand-core" }
-remand-guards = { version = "0.1.0", path = "crates/remand-guards" }
-remand-adapters = { version = "0.1.0", path = "crates/remand-adapters" }
+remand-core = { version = "0.2.0", path = "crates/remand-core" }
+remand-guards = { version = "0.2.0", path = "crates/remand-guards" }
+remand-adapters = { version = "0.2.0", path = "crates/remand-adapters" }
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"

@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "remand",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "homepage": "https://github.com/judexlabs/remand",
   "repository": "https://github.com/judexlabs/remand",
@@ -16,7 +16,7 @@
     {
       "name": "remand",
       "description": "Audit diffs for suppressions and test tampering, enforce fresh test receipts, track unidirectional ratchets, and inspect deterministic remediation guidance via Remand MCP.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "license": "MIT",
       "author": {
         "name": "Judex Labs",

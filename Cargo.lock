@@ -601,7 +601,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "remand-adapters"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "fs2",
@@ -624,7 +624,7 @@ dependencies = [
 
 [[package]]
 name = "remand-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "remand-adapters",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "remand-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "blake3",
  "globset",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "remand-guards"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "globset",
  "ignore",

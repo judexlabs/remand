@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "remand",
   "displayName": "Remand",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Agent-first verification gate that wraps native linters, enforces diff integrity and test receipts, prevents silent suppressions, and exposes read-only MCP diagnostics.",
   "suggestedPrompts": [
     "Run a Remand check in agent mode and fix all reported issues",
