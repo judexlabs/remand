@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" fill="none" role="img" aria-label="Remand — Standalone agent-first static lint, format, and integrity gate">
+  <title>Remand</title>
+  <style>
+    @media (prefers-reduced-motion: reduce) {
+      .motion-only {
+        display: none;
+      }
+    }
+  </style>
+  <defs>
+    <clipPath id="remand-light-bar-clip">
+      <rect x="36" y="44" width="1128" height="4"/>
+    </clipPath>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="259" rx="16" fill="#FAF9F6" stroke="#E3E2DD" stroke-width="1"/>
+
+  <text x="40" y="29" fill="#696E7B" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.4">JUDEX LABS &#183; 02 AT THE GATE</text>
+  <text x="1160" y="29" fill="#696E7B" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" letter-spacing="1.2" text-anchor="end">OPEN SOURCE &#183; MIT &#183; RUST + TS</text>
+  <line x1="36" y1="46" x2="1164" y2="46" stroke="#E3E2DD" stroke-width="1"/>
+
+  <g class="motion-only" clip-path="url(#remand-light-bar-clip)">
+    <rect x="-120" y="45" width="120" height="2" rx="1" fill="#D93829" opacity="0">
+      <animate attributeName="x" values="-120;1164" dur="7s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.4 0 0.2 1"/>
+      <animate attributeName="opacity" values="0;0.8;0.8;0" keyTimes="0;0.1;0.9;1" dur="7s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <g>
+    <rect x="40" y="74" width="60" height="60" rx="12" fill="#F3F1EC" stroke="#E3E2DD" stroke-width="1"/>
+    <g transform="translate(48, 82) scale(0.44)">
+      <path d="M 50 10 A 40 40 0 1 1 10 50 H 30 A 20 20 0 0 0 50 70 Z" fill="#14151A"/>
+      <path d="M 10.62 43 A 40 40 0 0 1 43 10.62 V 43 Z" fill="#D93829"/>
+    </g>
+    <text x="118" y="118" fill="#14151A" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="42" font-weight="700" letter-spacing="-1.2">Remand</text>
+    <text x="40" y="164" fill="#4F5360" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17.5" font-weight="400">Standalone agent-first static lint,</text>
+    <text x="40" y="188" fill="#4F5360" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17.5" font-weight="400">format, and integrity gate.</text>
+    <text x="40" y="224" fill="#696E7B" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500" letter-spacing="0.4">31 RULES &#183; 8 MCP TOOLS &#183; ZERO REPO POLLUTION</text>
+  </g>
+
+  <g>
+    <rect x="596" y="66" width="564" height="172" rx="12" fill="#F3F1EC" stroke="#E3E2DD" stroke-width="1"/>
+    <text x="614" y="89" fill="#14151A" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600">$ remand check --changed</text>
+    <text x="1142" y="89" fill="#696E7B" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="500" text-anchor="end">mode=agent &#183; exit 2 &#183; 41ms</text>
+    <line x1="596" y1="102" x2="1160" y2="102" stroke="#E3E2DD" stroke-width="1"/>
+
+    <rect x="614" y="116" width="68" height="22" rx="5" fill="#E6E4DD" stroke="#D2CFC6" stroke-width="1"/>
+    <text x="648" y="131" fill="#14151A" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.6" text-anchor="middle">PASS</text>
+    <text x="696" y="131" fill="#14151A" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500">native oxlint + clippy</text>
+    <text x="1142" y="131" fill="#696E7B" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="400" text-anchor="end">zero repo drift</text>
+    <line x1="614" y1="148" x2="1142" y2="148" stroke="#E3E2DD" stroke-width="1"/>
+
+    <rect x="614" y="158" width="68" height="22" rx="5" fill="#FAF9F6" stroke="#CFCBC2" stroke-width="1"/>
+    <text x="648" y="173" fill="#4F5360" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="600" letter-spacing="0.5" text-anchor="middle">RATCHET</text>
+    <text x="696" y="173" fill="#14151A" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="500">max_file_lines</text>
+    <rect x="888" y="166" width="120" height="6" rx="3" fill="#E3E2DD"/>
+    <rect x="888" y="166" width="92" height="6" rx="3" fill="#4F5360"/>
+    <text x="1142" y="173" fill="#4F5360" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="500" text-anchor="end">480 &#8594; 442 &#8595;</text>
+    <line x1="614" y1="190" x2="1142" y2="190" stroke="#E3E2DD" stroke-width="1"/>
+
+    <rect x="606" y="196" width="544" height="34" rx="7" fill="#D93829" fill-opacity="0.08"/>
+    <rect x="606" y="202" width="3" height="22" rx="1.5" fill="#D93829"/>
+    <rect x="618" y="202" width="64" height="22" rx="5" fill="#D93829"/>
+    <text x="650" y="217" fill="#FAF9F6" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="0.5" text-anchor="middle">EXIT 2</text>
+    <text x="696" y="217" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12"><tspan fill="#D93829" font-weight="700">RMD-CFG-001</tspan><tspan fill="#14151A" font-weight="400"> locked config edit</tspan></text>
+    <text x="1142" y="217" fill="#D93829" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="0.6" text-anchor="end">ESCALATE</text>
+  </g>
+</svg>
