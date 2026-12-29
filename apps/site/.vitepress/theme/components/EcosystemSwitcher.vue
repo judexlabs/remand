@@ -225,6 +225,7 @@ function cleanupListeners(): void {
 watch(isOpen, async (open) => {
   if (open) {
     await nextTick();
+    if (!isOpen.value) return;
     updatePanelPosition();
     const firstLink = panelRef.value?.querySelector<HTMLElement>('a[href]');
     (firstLink ?? panelRef.value)?.focus();

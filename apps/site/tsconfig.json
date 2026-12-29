@@ -31,12 +31,5 @@
     "test/**/*.ts",
     "vite.config.ts"
   ],
-  "exclude": [
-    "dist",
-    ".vitepress/cache",
-    ".vitepress/dist",
-    ".tanstack",
-    ".wrangler",
-    "node_modules"
-  ]
+  "exclude": ["dist", ".vitepress/cache", ".vitepress/dist", ".wrangler", "node_modules"]
 }

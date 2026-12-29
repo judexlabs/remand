@@ -24,7 +24,7 @@ NOTICE file.
 - Source code, CLI, guards, adapters, `@judexlabs/remand-lint`, release tooling,
   site components, build scripts, and configuration examples: MIT License (`MIT`,
   see `LICENSE`).
-- Documentation prose under `apps/site/src/content/docs/**`: Creative Commons
+- Documentation prose under `apps/site/docs/**` and `apps/site/zh-cn/docs/**`: Creative Commons
   Attribution 4.0 International (`CC BY 4.0`, see `LICENSE-DOCS`).
 
 ## Self-Hosted Fonts (SIL OFL-1.1)

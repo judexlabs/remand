@@ -56,7 +56,7 @@ RMD-TST-004 [stability] [FIX] src/worker.test.ts:18:9 — Fixed wall-clock sleep
 
 ## License
 
-Source code and tooling are licensed under **MIT** ([LICENSE](LICENSE)). Documentation prose under `apps/site/src/content/docs/**` is **CC BY 4.0** ([LICENSE-DOCS](LICENSE-DOCS)). Trademarks, brand marks, and self-hosted fonts are covered in [NOTICE](NOTICE).
+Source code and tooling are licensed under **MIT** ([LICENSE](LICENSE)). Documentation prose under `apps/site/docs/**` and `apps/site/zh-cn/docs/**` is **CC BY 4.0** ([LICENSE-DOCS](LICENSE-DOCS)). Trademarks, brand marks, and self-hosted fonts are covered in [NOTICE](NOTICE).
 
 ---
 
