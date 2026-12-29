@@ -22,7 +22,7 @@ features:
   - title: 配置锁定治理（RMD-CFG-001）
     details: 在默认的 --mode agent 下锁定门禁、编译器、清单与 CI 配置文件，防止被削弱；仅允许对 [ratchet.*] 执行严格向下收紧。
   - title: JS/TS 原生优先与托管回退
-    details: 优先运行仓库原生的 Vite+/Oxlint/Oxfmt，无原生配置时回退至 ~/.remand/tools/ 中经 SRI 校验的固定版本引擎，并支持声明式 [languages.<id>] 扩展。
+    details: 优先运行仓库原生的 Vite+/Oxlint/Oxfmt，无原生配置时回退至 ~/.remand/tools/ 中经 SRI 校验的固定版本引擎，并支持声明式 [languages.&lt;id&gt;] 扩展。
   - title: 单向熵棘轮
     details: 在 5 张基线表（文件行数、目录大小、存量豁免、Rust unwrap、TS any）中追踪技术债，基线只能通过 remand ratchet sync 单向收紧。
   - title: Tree-sitter 守卫与 MCP 服务

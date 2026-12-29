@@ -22,13 +22,22 @@ const [{ getSidebarGroups }, { SITE_CONFIG }, { toDocsPath }, { buildTransformHe
 
 const OG_IMAGE_ALT = 'Remand — Standalone agent-first lint & format gate by Judex Labs';
 
+// WHY: VitePress isActive() normalizes */index.md to a trailing slash; match directory-index sidebar links so aria-current and usePrevNext stay accurate.
+function toSidebarLink(slug: string, locale: 'en' | 'zh-cn'): string {
+  const base = toDocsPath(slug, locale);
+  const indexCandidate = path.resolve(siteRoot, base.slice(1), 'index.md');
+  return indexCandidate.startsWith(`${siteRoot}${path.sep}`) && fs.existsSync(indexCandidate)
+    ? `${base}/`
+    : base;
+}
+
 function buildSidebar(locale: 'en' | 'zh-cn'): DefaultTheme.SidebarItem[] {
   return getSidebarGroups().map((group) => ({
     text: group.label[locale],
     collapsed: false,
     items: group.items.map((item) => ({
       text: item.label[locale],
-      link: toDocsPath(item.slug, locale),
+      link: toSidebarLink(item.slug, locale),
     })),
   }));
 }

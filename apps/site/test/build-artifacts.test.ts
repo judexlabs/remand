@@ -240,11 +240,14 @@ describe('built VitePress artifacts, SEO head, sitemap, and headers', () => {
     }
   });
 
-  it('renders bilingual VitePress home pages with hero, code-group install, verdict sample, and exit codes', () => {
+  it('renders bilingual VitePress home pages with escaped hero/feature HTML, code-group install, verdict sample, and exit codes', () => {
     const enHome = readDistFile('index.html');
     const zhHome = readDistFile('zh-cn/index.html');
 
-    expect(enHome).toContain('The standalone agent-first lint & format gate.');
+    expect(enHome).toContain('The standalone agent-first lint &amp; format gate.');
+    expect(enHome).toContain('Native-First JS/TS &amp; Managed Fallback');
+    expect(enHome).toContain('Tree-sitter Guards &amp; MCP Server');
+    expect(enHome).toContain('[languages.&lt;id&gt;] packs.');
     expect(enHome).toContain('RMD-CFG-001');
     expect(enHome).toContain('ESCALATE_TO_HUMAN');
     expect(enHome).toContain('curl');
@@ -255,8 +258,89 @@ describe('built VitePress artifacts, SEO head, sitemap, and headers', () => {
     expect(enHome).toContain('aria-label="Remand — Products"');
 
     expect(zhHome).toContain('独立运行的 Agent 优先静态校验与格式化门禁。');
+    expect(zhHome).toContain('[languages.&lt;id&gt;] 扩展。');
     expect(zhHome).toContain('RMD-CFG-001');
     expect(zhHome).toContain('ESCALATE_TO_HUMAN');
+
+    for (const [label, html] of [
+      ['index.html', enHome],
+      ['zh-cn/index.html', zhHome],
+    ] as const) {
+      const heroAndFeatures = html.slice(html.indexOf('VPHomeHero'), html.indexOf('class="vp-doc'));
+      expect(heroAndFeatures.length, `${label} missing hero/features region`).toBeGreaterThan(0);
+      expect(heroAndFeatures, `${label} unescaped <id>`).not.toContain('<id>');
+
+      for (const bdiMatch of heroAndFeatures.matchAll(/<bdi\b[^>]*>([\s\S]*?)<\/bdi>/g)) {
+        const inner = bdiMatch[1] ?? '';
+        expect(inner, `${label} unescaped HTML tag inside <bdi>`).not.toMatch(/<[a-zA-Z/]/);
+        expect(inner, `${label} bare ampersand inside <bdi>`).not.toMatch(
+          /&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-f]+);)/i,
+        );
+      }
+
+      for (const textMatch of heroAndFeatures.matchAll(
+        /<span\b[^>]*class="text"[^>]*>([\s\S]*?)<\/span>/g,
+      )) {
+        const inner = textMatch[1] ?? '';
+        expect(inner, `${label} unescaped HTML tag inside hero text`).not.toMatch(/<[a-zA-Z/]/);
+        expect(inner, `${label} bare ampersand inside hero text`).not.toMatch(
+          /&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-f]+);)/i,
+        );
+      }
+    }
+  });
+
+  it('sets active sidebar aria-current="page" and exact prev/next pager links on all 4 directory-index pages', () => {
+    const cases: ReadonlyArray<{
+      route: string;
+      activeHref: string;
+      prevHref: string | undefined;
+      nextHref: string | undefined;
+    }> = [
+      {
+        route: '/docs',
+        activeHref: '/docs/',
+        prevHref: undefined,
+        nextHref: '/docs/installation',
+      },
+      {
+        route: '/docs/rules',
+        activeHref: '/docs/rules/',
+        prevHref: '/docs/stacks-and-adapters',
+        nextHref: '/docs/rules/built-in',
+      },
+      {
+        route: '/zh-cn/docs',
+        activeHref: '/zh-cn/docs/',
+        prevHref: undefined,
+        nextHref: '/zh-cn/docs/installation',
+      },
+      {
+        route: '/zh-cn/docs/rules',
+        activeHref: '/zh-cn/docs/rules/',
+        prevHref: '/zh-cn/docs/stacks-and-adapters',
+        nextHref: '/zh-cn/docs/rules/built-in',
+      },
+    ];
+
+    for (const item of cases) {
+      const html = fs.readFileSync(resolveHtmlTarget(item.route), 'utf8');
+      expect(html, `${item.route} active sidebar link`).toContain(
+        `href="${item.activeHref}" aria-current="page"`,
+      );
+
+      const pagerSection = html.match(/<nav class="prev-next"[\s\S]*?<\/nav>/)?.[0] ?? '';
+      expect(pagerSection, `${item.route} missing prev-next nav`).not.toBe('');
+
+      const prevHref = pagerSection.match(
+        /class="[^"]*pager-link prev[^"]*"[^>]*href="([^"]+)"/,
+      )?.[1];
+      const nextHref = pagerSection.match(
+        /class="[^"]*pager-link next[^"]*"[^>]*href="([^"]+)"/,
+      )?.[1];
+      expect(prevHref, `${item.route} prev pager`).toBe(item.prevHref);
+      expect(nextHref, `${item.route} next pager`).toBe(item.nextHref);
+    }
   });
 });
 

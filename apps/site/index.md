@@ -5,7 +5,7 @@ description: Layer diff-aware Tree-sitter guards, unidirectional entropy ratchet
 
 hero:
   name: Remand
-  text: The standalone agent-first lint & format gate.
+  text: The standalone agent-first lint &amp; format gate.
   tagline: Native-first Vite+, Oxlint, Oxfmt, and Clippy verification with managed ~/.remand/tools/ fallback, diff-aware Tree-sitter guards, unidirectional ratchets, and an 8-tool stdio MCP server.
   actions:
     - theme: brand
@@ -21,11 +21,11 @@ hero:
 features:
   - title: Config-Lock Governance (RMD-CFG-001)
     details: Locks gate, compiler, manifest, and CI config files against weakening in default --mode agent while allowing strict downward edits inside [ratchet.*].
-  - title: Native-First JS/TS & Managed Fallback
-    details: Runs repo-native Vite+/Oxlint/Oxfmt first, falls back to pinned engines in ~/.remand/tools/ with SRI verification, and supports declarative [languages.<id>] packs.
+  - title: Native-First JS/TS &amp; Managed Fallback
+    details: Runs repo-native Vite+/Oxlint/Oxfmt first, falls back to pinned engines in ~/.remand/tools/ with SRI verification, and supports declarative [languages.&lt;id&gt;] packs.
   - title: Unidirectional Entropy Ratchets
     details: Tracks legacy debt across 5 baseline tables (file lines, directory size, waivers, rust unwrap, ts any). Baselines only tighten downward via remand ratchet sync.
-  - title: Tree-sitter Guards & MCP Server
+  - title: Tree-sitter Guards &amp; MCP Server
     details: Audits diffs for suppressions, deleted assertions, fixed sleeps, silent errors, and non-contract comments — paired with 8 stdio MCP tools and @judexlabs/remand-lint.
 ---
 
