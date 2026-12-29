@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "vitepress build",
-    "check": "vp check --deny-warnings",
+    "check": "vp check --deny-warnings && vue-tsc --noEmit",
     "deploy": "wrangler deploy",
     "dev": "vitepress dev",
     "format": "vp fmt",

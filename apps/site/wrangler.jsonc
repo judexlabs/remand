@@ -1,12 +1,11 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "judexlabs-remand",
-  "main": "./src/server.ts",
   "compatibility_date": "2026-12-20",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "assets": {
-    "directory": "./dist/client",
+    "directory": "./dist",
     "html_handling": "drop-trailing-slash",
     "not_found_handling": "404-page",
   },

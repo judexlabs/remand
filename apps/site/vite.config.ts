@@ -17,14 +17,11 @@ const sharedIgnorePatterns = [
   'dist/**',
   '.vitepress/cache/**',
   '.vitepress/dist/**',
-  '.tanstack/**',
   '.wrangler/**',
-  'src/routeTree.gen.ts',
-  'src/components/ui/**',
-  'components.json',
-  'src/content/docs/**/*.mdx',
   'docs/**/*.md',
   'zh-cn/**/*.md',
+  'index.md',
+  '404.md',
 ];
 
 const srcAlias = {

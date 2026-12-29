@@ -10,8 +10,8 @@
     "format": "vp fmt",
     "release": "judex-release",
     "site:build": "pnpm --filter @judexlabs/remand-site build",
-    "site:check": "vp -C apps/site check --deny-warnings",
-    "site:dev": "vp -C apps/site dev",
+    "site:check": "vp -C apps/site check --deny-warnings && pnpm --filter @judexlabs/remand-site exec vue-tsc --noEmit",
+    "site:dev": "pnpm --filter @judexlabs/remand-site dev",
     "site:preview": "pnpm --filter @judexlabs/remand-site preview",
     "site:test": "vp -C apps/site test"
   },

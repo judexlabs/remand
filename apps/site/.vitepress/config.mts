@@ -39,6 +39,16 @@ export default defineConfig({
   cacheDir: '.vitepress/cache',
   cleanUrls: true,
   lastUpdated: false,
+  // WHY: VitePress client pathToFile resolves slashless dir links via *_index.md; build dead-link checker skips /index.
+  ignoreDeadLinks: [
+    (url) => {
+      if (!url.startsWith('/') || url.endsWith('/')) {
+        return false;
+      }
+      const candidate = path.resolve(siteRoot, url.slice(1), 'index.md');
+      return candidate.startsWith(`${siteRoot}${path.sep}`) && fs.existsSync(candidate);
+    },
+  ],
   srcExclude: ['src/**', 'test/**', 'scripts/**', 'public/**', 'README.md', 'AGENTS.md'],
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],

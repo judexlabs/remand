@@ -5,7 +5,7 @@
 `judexlabs/remand` is a **PUBLIC, dual-licensed** repository. All source files, comments, test fixtures, commit messages, and pull requests are publicly visible.
 
 - **Code, CLI, guards, adapters, `@judexlabs/remand-lint`, release tooling, site source, and config examples:** MIT License (`MIT`, see `LICENSE`).
-- **Documentation prose under `apps/site/src/content/docs/**`:** Creative Commons Attribution 4.0 International (`CC BY 4.0`, see `LICENSE-DOCS`).
+- **Documentation prose under `apps/site/docs/**` and `apps/site/zh-cn/docs/**`:** Creative Commons Attribution 4.0 International (`CC BY 4.0`, see `LICENSE-DOCS`).
 - **Trademarks, brand assets, & self-hosted fonts:** Judex Labs trademarks and brand assets are reserved; self-hosted `Inter` and `JetBrains Mono` variable fonts are licensed under `SIL OFL-1.1` (see `NOTICE`).
 
 ## Repository Layout
@@ -19,8 +19,8 @@
 - `plugins/remand` — multi-harness agent plugin manifests, skill, and concise end-user rules (`<= 12` lines).
   - Note: `plugins/remand/rules/AGENTS.md` is the **end-user plugin rule**, not this contributor guide.
 - `tools/release` (`@judexlabs/release-tool`) — zero-runtime-dependency `judex-release` CLI, `git-cliff` changelog integration (`cliff.toml`), tag/manifest verification, and release-note extraction.
-- `apps/site` (`@judexlabs/remand-site`, `"private": true`) — standalone bilingual product and documentation site for `remand.judexlabs.com` (Cloudflare Worker `judexlabs-remand`), reading same-repo `catalog/rules.json`, `Cargo.toml`, and `packages/remand-lint/package.json`.
-- `LICENSE-DOCS` — Creative Commons Attribution 4.0 International (`CC BY 4.0`) license governing documentation prose under `apps/site/src/content/docs/**`.
+- `apps/site` (`@judexlabs/remand-site`, `"private": true`) — standalone bilingual product and documentation site for `remand.judexlabs.com` (VitePress 2.0 static assets on Cloudflare Worker `judexlabs-remand`), reading same-repo `catalog/rules.json`, `Cargo.toml`, and `packages/remand-lint/package.json`.
+- `LICENSE-DOCS` — Creative Commons Attribution 4.0 International (`CC BY 4.0`) license governing documentation prose under `apps/site/docs/**` and `apps/site/zh-cn/docs/**`.
 - `NOTICE` — trademark/brand reservation and `SIL OFL-1.1` attribution for self-hosted fonts bundled by `apps/site`.
 - `scripts/install.sh` — POSIX shell installer for `remand@*` GitHub Release archives with mandatory SHA-256 verification.
 
@@ -91,8 +91,8 @@ pnpm release lint [patch|minor|major|prepatch|preminor|premajor|<semver>] [--pre
 
 ### Product & Docs Site (`apps/site`)
 
-- `apps/site` uses a standalone bundler `apps/site/tsconfig.json` (`"moduleResolution": "Bundler"`, `"paths": { "@/*": ["./src/*"] }`) and has zero `rolldown` version pins or overrides.
-- `remand.toml` (and root/site `vite.config.ts`) ignore generated and vendored site files: `apps/site/dist/**`, `apps/site/.tanstack/**`, `apps/site/.wrangler/**`, `apps/site/src/routeTree.gen.ts`, `apps/site/src/components/ui/**`, `apps/site/components.json`, and `apps/site/src/content/docs/**/*.mdx`.
+- `apps/site` runs VitePress 2.0 (`2.0.0-alpha.21`) as pure static assets (`dist/`) on Cloudflare Workers Static Assets (`wrangler.jsonc`, `html_handling: "drop-trailing-slash"`, `not_found_handling: "404-page"`), with a standalone bundler `apps/site/tsconfig.json` (`"moduleResolution": "Bundler"`, `"paths": { "@/*": ["./src/*"] }`) and zero `rolldown` version pins or overrides.
+- `remand.toml` (and root `vite.config.ts`) ignore generated, Vue SFC, and Markdown site files: `apps/site/dist/**`, `apps/site/.wrangler/**`, `apps/site/.vitepress/cache/**`, `apps/site/.vitepress/dist/**`, `apps/site/**/*.vue`, and `apps/site/**/*.md`.
 - **Cloudflare Workers Git Build settings** (`judexlabs-remand`):
   - Root directory: `/`
   - Build command: `pnpm site:build`
