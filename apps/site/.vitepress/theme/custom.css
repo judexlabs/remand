@@ -33,9 +33,9 @@
   --vp-c-default-3: oklch(0.875 0 0);
   --vp-c-default-soft: oklch(0.955 0 0);
 
-  --judex-success: oklch(0.54 0.145 152);
-  --judex-warning: oklch(0.58 0.155 75);
-  --judex-danger: oklch(0.53 0.195 25);
+  --judex-success: oklch(0.46 0.135 152);
+  --judex-warning: oklch(0.47 0.135 65);
+  --judex-danger: oklch(0.48 0.185 25);
   --judex-ring: oklch(0.62 0 0);
   --judex-mark-primary: #14151a;
   --judex-mark-accent: #d93829;
@@ -51,6 +51,11 @@
   --vp-c-note-2: var(--vp-c-text-2);
   --vp-c-note-3: var(--vp-c-text-3);
   --vp-c-note-soft: oklch(0.965 0 0);
+
+  --vp-c-important-1: var(--vp-c-text-1);
+  --vp-c-important-2: var(--vp-c-text-2);
+  --vp-c-important-3: var(--vp-c-text-3);
+  --vp-c-important-soft: oklch(0.955 0 0);
 
   --vp-c-warning-1: var(--judex-warning);
   --vp-c-warning-2: var(--judex-warning);
@@ -97,6 +102,10 @@
   --vp-custom-block-note-border: var(--vp-c-border);
   --vp-custom-block-note-text: var(--vp-c-text-1);
   --vp-custom-block-note-bg: var(--vp-c-bg-soft);
+  --vp-custom-block-important-border: var(--vp-c-border);
+  --vp-custom-block-important-text: var(--vp-c-text-1);
+  --vp-custom-block-important-bg: var(--vp-c-bg-soft);
+  --vp-custom-block-important-code-bg: var(--vp-c-bg-alt);
   --vp-custom-block-tip-border: color-mix(in oklch, var(--judex-success) 35%, var(--vp-c-border));
   --vp-custom-block-tip-text: var(--vp-c-text-1);
   --vp-custom-block-tip-bg: color-mix(in oklch, var(--judex-success) 7%, var(--vp-c-bg));
@@ -137,14 +146,18 @@
   --vp-c-default-3: oklch(1 0 0 / 16%);
   --vp-c-default-soft: oklch(1 0 0 / 8%);
 
-  --judex-success: oklch(0.7 0.145 152);
+  --judex-success: oklch(0.72 0.145 152);
   --judex-warning: oklch(0.78 0.15 78);
-  --judex-danger: oklch(0.66 0.19 25);
+  --judex-danger: oklch(0.74 0.16 25);
   --judex-ring: oklch(0.58 0 0);
   --judex-mark-primary: #f3f2ee;
   --judex-mark-accent: #ea5444;
 
   --vp-c-note-soft: oklch(0.245 0 0);
+  --vp-c-important-1: var(--vp-c-text-1);
+  --vp-c-important-2: var(--vp-c-text-2);
+  --vp-c-important-3: var(--vp-c-text-3);
+  --vp-c-important-soft: oklch(0.245 0 0);
 
   --vp-button-brand-text: oklch(0.16 0 0);
   --vp-button-brand-bg: oklch(0.94 0 0);
@@ -533,7 +546,7 @@ body {
 .judex-switcher-root {
   display: inline-flex;
   align-items: center;
-  margin-inline-start: 0.5rem;
+  margin-inline-end: 0.75rem;
   flex-shrink: 0;
 }
 
@@ -584,6 +597,10 @@ body {
   z-index: 100;
   width: 19rem;
   max-width: calc(100vw - 2rem);
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.375rem;
   border: 1px solid var(--vp-c-divider);
   border-radius: var(--judex-radius);

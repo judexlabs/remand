@@ -13,7 +13,7 @@ const { Layout } = DefaultTheme;
         <JudexMark :size="20" />
       </span>
     </template>
-    <template #nav-bar-title-after>
+    <template #nav-bar-content-before>
       <EcosystemSwitcher current-product-id="remand" />
     </template>
   </Layout>

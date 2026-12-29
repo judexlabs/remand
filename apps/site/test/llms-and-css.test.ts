@@ -238,14 +238,52 @@ describe('custom.css neutral OKLCH theme', () => {
     expect(css).toContain('--vp-font-family-base:');
     expect(css).toContain('--vp-font-family-mono:');
 
-    expect(css).toMatch(/:root\s*\{[\s\S]*--vp-c-brand-1:\s*oklch\(/);
-    expect(css).toMatch(/\.dark\s*\{[\s\S]*--vp-c-brand-1:\s*oklch\(/);
+    expect(css).toMatch(/:root\s*\{[^}]*--vp-c-brand-1:\s*oklch\(/);
+    expect(css).toMatch(/\.dark\s*\{[^}]*--vp-c-brand-1:\s*oklch\(/);
+    expect(css).toMatch(/:root\s*\{[^}]*--vp-c-important-1:\s*var\(--vp-c-text-1\)/);
+    expect(css).toMatch(/\.dark\s*\{[^}]*--vp-c-important-1:\s*var\(--vp-c-text-1\)/);
 
-    expect(css).not.toMatch(/#3451b2|#646cff|#3a5ccc|#5672cd|#a8b1ff|#5c73e7|#3e63dd/i);
+    expect(css).not.toMatch(
+      /#3451b2|#646cff|#3a5ccc|#5672cd|#a8b1ff|#5c73e7|#3e63dd|#6f42c1|#7e4cc9|#8e5cd9|#c8abfa|#a879e6/i,
+    );
     expect(css).toContain('overflow-x: clip');
     expect(css).toContain('prefers-reduced-motion');
     expect(css).not.toMatch(/transition\s*:\s*all\b/i);
     expect(css).not.toMatch(/\btransition-all\b/);
     expect(css).not.toMatch(/@import\s+['"]tailwindcss['"]/);
+  });
+
+  it('keeps EcosystemSwitcher out of #nav-bar-title-after and wires dialog ARIA and max-height', () => {
+    const layout = fs.readFileSync(path.resolve(SITE_DIR, '.vitepress/theme/Layout.vue'), 'utf8');
+    const switcher = fs.readFileSync(
+      path.resolve(SITE_DIR, '.vitepress/theme/components/EcosystemSwitcher.vue'),
+      'utf8',
+    );
+    const css = fs.readFileSync(CUSTOM_CSS_PATH, 'utf8');
+
+    expect(layout).toContain('#nav-bar-content-before');
+    expect(layout).not.toContain('#nav-bar-title-after');
+    expect(switcher).toContain('aria-haspopup="dialog"');
+    expect(switcher).toContain(':aria-controls=');
+    expect(switcher).toContain('onDocumentFocusIn');
+    expect(css).toMatch(/\.judex-switcher-panel\s*\{[\s\S]*max-height:/);
+    expect(css).toMatch(/\.judex-switcher-panel\s*\{[\s\S]*overflow-y:\s*auto/);
+  });
+
+  it('wires ARIA IDs, keyboard focus transfer, and SSR slot collection in DocsTabs', () => {
+    const tabs = fs.readFileSync(
+      path.resolve(SITE_DIR, '.vitepress/theme/components/DocsTabs.vue'),
+      'utf8',
+    );
+    const tabItem = fs.readFileSync(
+      path.resolve(SITE_DIR, '.vitepress/theme/components/DocsTabItem.vue'),
+      'utf8',
+    );
+
+    expect(tabs).toContain('useId()');
+    expect(tabs).toContain(':aria-controls=');
+    expect(tabs).toContain('?.focus()');
+    expect(tabs).toContain('collectSlotTabOptions');
+    expect(tabItem).toContain(':aria-labelledby=');
   });
 });

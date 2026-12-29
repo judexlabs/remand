@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpRight, Check, ChevronDown } from 'lucide-vue-next';
 import { useData } from 'vitepress';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import {
   ECOSYSTEM_CATALOG_URL,
   STATIC_ECOSYSTEM_CATALOG,
@@ -56,6 +56,7 @@ const props = withDefaults(
 );
 
 const { lang } = useData();
+const panelId = `${useId()}-ecosystem-panel`;
 const catalog = ref<EcosystemCatalog>(STATIC_ECOSYSTEM_CATALOG);
 const isOpen = ref(false);
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -164,15 +165,21 @@ function updatePanelPosition(): void {
   const maxWidth = Math.max(240, window.innerWidth - 32);
   const panelWidth = Math.min(304, maxWidth);
   const left = Math.min(Math.max(16, rect.left), window.innerWidth - panelWidth - 16);
+  const top = rect.bottom + 6;
+  const maxHeight = Math.max(160, window.innerHeight - top - 12);
   panelStyle.value = {
-    top: `${rect.bottom + 6}px`,
+    top: `${top}px`,
     left: `${left}px`,
     width: `${panelWidth}px`,
+    maxHeight: `${maxHeight}px`,
   };
 }
 
-function closePanel(): void {
+function closePanel(restoreFocus = false): void {
   isOpen.value = false;
+  if (restoreFocus) {
+    triggerRef.value?.focus();
+  }
 }
 
 function toggleOpen(): void {
@@ -184,13 +191,20 @@ function onDocumentPointerDown(event: PointerEvent): void {
   const target = event.target as Node | null;
   if (target === null) return;
   if (triggerRef.value?.contains(target) || panelRef.value?.contains(target)) return;
-  closePanel();
+  closePanel(false);
+}
+
+function onDocumentFocusIn(event: FocusEvent): void {
+  if (!isOpen.value) return;
+  const target = event.target as Node | null;
+  if (target === null) return;
+  if (triggerRef.value?.contains(target) || panelRef.value?.contains(target)) return;
+  closePanel(false);
 }
 
 function onDocumentKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && isOpen.value) {
-    closePanel();
-    triggerRef.value?.focus();
+    closePanel(true);
   }
 }
 
@@ -200,19 +214,27 @@ function onWindowLayoutChange(): void {
   }
 }
 
+function cleanupListeners(): void {
+  document.removeEventListener('pointerdown', onDocumentPointerDown);
+  document.removeEventListener('focusin', onDocumentFocusIn);
+  document.removeEventListener('keydown', onDocumentKeyDown);
+  window.removeEventListener('resize', onWindowLayoutChange);
+  window.removeEventListener('scroll', onWindowLayoutChange);
+}
+
 watch(isOpen, async (open) => {
   if (open) {
     await nextTick();
     updatePanelPosition();
+    const firstLink = panelRef.value?.querySelector<HTMLElement>('a[href]');
+    (firstLink ?? panelRef.value)?.focus();
     document.addEventListener('pointerdown', onDocumentPointerDown);
+    document.addEventListener('focusin', onDocumentFocusIn);
     document.addEventListener('keydown', onDocumentKeyDown);
     window.addEventListener('resize', onWindowLayoutChange, { passive: true });
     window.addEventListener('scroll', onWindowLayoutChange, { passive: true });
   } else {
-    document.removeEventListener('pointerdown', onDocumentPointerDown);
-    document.removeEventListener('keydown', onDocumentKeyDown);
-    window.removeEventListener('resize', onWindowLayoutChange);
-    window.removeEventListener('scroll', onWindowLayoutChange);
+    cleanupListeners();
   }
 });
 
@@ -239,10 +261,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   activeController?.abort();
-  document.removeEventListener('pointerdown', onDocumentPointerDown);
-  document.removeEventListener('keydown', onDocumentKeyDown);
-  window.removeEventListener('resize', onWindowLayoutChange);
-  window.removeEventListener('scroll', onWindowLayoutChange);
+  cleanupListeners();
 });
 </script>
 
@@ -254,8 +273,9 @@ onBeforeUnmount(() => {
       class="judex-switcher-trigger"
       :aria-label="triggerAriaLabel"
       :aria-expanded="isOpen ? 'true' : 'false'"
-      aria-haspopup="true"
-      @click.prevent.stop="toggleOpen"
+      :aria-controls="isOpen ? panelId : undefined"
+      aria-haspopup="dialog"
+      @click="toggleOpen"
     >
       <span>{{ triggerLabel }}</span>
       <ChevronDown
@@ -269,7 +289,9 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="isOpen"
+        :id="panelId"
         ref="panelRef"
+        tabindex="-1"
         role="dialog"
         :aria-label="copy.ecosystemAria"
         class="judex-switcher-panel"
@@ -284,7 +306,7 @@ onBeforeUnmount(() => {
             "
             :aria-current="isOrgHomeCurrent ? 'page' : undefined"
             class="judex-switcher-item"
-            @click="closePanel"
+            @click="closePanel(false)"
           >
             <span class="judex-switcher-item-main">
               <JudexMark :size="18" />
@@ -324,7 +346,7 @@ onBeforeUnmount(() => {
                 "
                 :aria-current="currentProductId === item.id ? 'page' : undefined"
                 class="judex-switcher-item"
-                @click="closePanel"
+                @click="closePanel(false)"
               >
                 <span class="judex-switcher-item-text">
                   <span class="judex-switcher-item-name">
