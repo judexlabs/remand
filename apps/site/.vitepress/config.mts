@@ -55,6 +55,10 @@ export default defineConfig({
       OG_IMAGE_ALT,
     );
   },
+  async buildEnd(siteConfig) {
+    const { emitStaticEndpoints } = await import('./lib/llms.ts');
+    await emitStaticEndpoints(siteConfig.outDir, siteConfig.root);
+  },
   locales: {
     root: {
       label: 'English',
