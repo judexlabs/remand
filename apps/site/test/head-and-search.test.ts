@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vite-plus/test';
 import { buildTransformHead } from '../.vitepress/lib/head.ts';
 import { tokenizeCjkAndLatin } from '../.vitepress/lib/search-tokenize.ts';
@@ -41,6 +42,15 @@ describe('tokenizeCjkAndLatin', () => {
     expect(tokenizeCjkAndLatin('')).toEqual([]);
     expect(tokenizeCjkAndLatin('  — ，。（） ')).toEqual([]);
     expect(tokenizeCjkAndLatin('单')).toEqual(['单']);
+  });
+
+  it('remains self-contained after VitePress function serialization', () => {
+    const input = '单向棘轮 RMD-RAT-001 ratchet';
+    const deserialized = runInNewContext(`(${tokenizeCjkAndLatin.toString()})`) as (
+      value: string,
+    ) => string[];
+
+    expect(deserialized(input)).toEqual(tokenizeCjkAndLatin(input));
   });
 });
 

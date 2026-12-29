@@ -1,14 +1,13 @@
-const TOKEN_SEGMENT_RE = /\p{Script=Han}+|[\p{Script=Latin}\p{Number}]+/gu;
-const HAN_SEGMENT_RE = /^\p{Script=Han}+$/u;
-
 export function tokenizeCjkAndLatin(text: string): string[] {
+  const tokenSegmentRe = /\p{Script=Han}+|[\p{Script=Latin}\p{Number}]+/gu;
+  const hanSegmentRe = /^\p{Script=Han}+$/u;
   const normalized = text.toLowerCase();
   const tokens: string[] = [];
 
-  for (const match of normalized.matchAll(TOKEN_SEGMENT_RE)) {
+  for (const match of normalized.matchAll(tokenSegmentRe)) {
     const segment = match[0];
 
-    if (HAN_SEGMENT_RE.test(segment)) {
+    if (hanSegmentRe.test(segment)) {
       const chars = Array.from(segment);
 
       for (let index = 0; index < chars.length; index += 1) {
